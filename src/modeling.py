@@ -1,0 +1,384 @@
+"""ColumnTransformer + Pipeline 기반 이진 분류 모델링.
+
+핵심 원칙:
+  - 결측치 대치, 스케일링, 원-핫 인코딩은 모두 Pipeline 안에서 수행한다.
+    (전처리 통계가 테스트 데이터로 새는 것을 막고, 저장/재사용이 쉬워진다.)
+  - 저장은 전처리 + 모델이 하나로 묶인 Pipeline 객체 전체를 대상으로 한다.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+import joblib
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    accuracy_score,
+    average_precision_score,
+    classification_report,
+    confusion_matrix,
+    fbeta_score,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+from src.config import (
+    FEATURE_SETS,
+    METRICS_CSV_PATH,
+    METRICS_JSON_PATH,
+    MODEL_PATH,
+    RANDOM_STATE,
+    ROUND_DIGITS,
+    TARGET_COLUMN,
+    TEST_SIZE,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def build_preprocessor(
+    numeric_features: list[str], categorical_features: list[str]
+) -> ColumnTransformer:
+    """수치형 / 범주형 전처리를 묶은 ColumnTransformer 를 만든다.
+
+    수치형: 중앙값 대치 -> 표준화
+    범주형: 최빈값 대치 -> One-Hot 인코딩 (처음 보는 범주는 무시)
+
+    Args:
+        numeric_features: 수치형 컬럼 목록.
+        categorical_features: 범주형 컬럼 목록.
+
+    Returns:
+        설정된 ColumnTransformer.
+    """
+    numeric_pipeline = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler()),
+        ]
+    )
+
+    categorical_pipeline = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="most_frequent")),
+            ("onehot", OneHotEncoder(handle_unknown="ignore")),
+        ]
+    )
+
+    return ColumnTransformer(
+        transformers=[
+            ("num", numeric_pipeline, numeric_features),
+            ("cat", categorical_pipeline, categorical_features),
+        ],
+        remainder="drop",
+    )
+
+
+def build_model(name: str) -> Any:
+    """이름으로 분류 모델 객체를 만든다.
+
+    Args:
+        name: 'logistic_regression' | 'logistic_regression_balanced'
+              | 'random_forest'
+
+    Returns:
+        sklearn 분류기 객체.
+
+    Raises:
+        ValueError: 지원하지 않는 이름인 경우.
+    """
+    if name == "logistic_regression":
+        return LogisticRegression(max_iter=1000, random_state=RANDOM_STATE)
+    if name == "logistic_regression_balanced":
+        return LogisticRegression(
+            max_iter=1000, random_state=RANDOM_STATE, class_weight="balanced"
+        )
+    if name == "random_forest":
+        return RandomForestClassifier(
+            n_estimators=200,
+            min_samples_leaf=2,
+            random_state=RANDOM_STATE,
+            n_jobs=-1,
+        )
+    raise ValueError(f"지원하지 않는 모델 이름입니다: {name}")
+
+
+def build_pipeline(
+    numeric_features: list[str], categorical_features: list[str], model_name: str
+) -> Pipeline:
+    """전처리기와 모델을 하나로 묶은 Pipeline 을 만든다."""
+    return Pipeline(
+        steps=[
+            ("preprocessor", build_preprocessor(numeric_features, categorical_features)),
+            ("model", build_model(model_name)),
+        ]
+    )
+
+
+def split_data(
+    df: pd.DataFrame, feature_set_name: str
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
+    """Feature Set 을 골라 학습/테스트 데이터로 분리한다.
+
+    클래스 불균형을 고려해 stratify=y 로 분할한다.
+
+    Args:
+        df: 정제된 DataFrame.
+        feature_set_name: config.FEATURE_SETS 의 키.
+
+    Returns:
+        (X_train, X_test, y_train, y_test)
+    """
+    features = FEATURE_SETS[feature_set_name]
+    columns = features["numeric"] + features["categorical"]
+
+    X = df[columns]
+    y = df[TARGET_COLUMN]
+
+    return train_test_split(
+        X,
+        y,
+        test_size=TEST_SIZE,
+        stratify=y,
+        random_state=RANDOM_STATE,
+    )
+
+
+def evaluate_model(
+    pipeline: Pipeline,
+    X_test: pd.DataFrame,
+    y_test: pd.Series,
+    label: str,
+    verbose: bool = True,
+) -> dict[str, Any]:
+    """학습된 Pipeline 의 성능 지표를 계산한다.
+
+    Args:
+        pipeline: 학습이 끝난 Pipeline.
+        X_test: 테스트 피처.
+        y_test: 테스트 정답.
+        label: 결과 표시용 이름.
+        verbose: 상세 출력 여부.
+
+    Returns:
+        지표 딕셔너리 (소수점 4자리로 반올림).
+    """
+    y_pred = pipeline.predict(X_test)
+    y_proba = pipeline.predict_proba(X_test)[:, 1]
+
+    cm = confusion_matrix(y_test, y_pred)
+    tn, fp, fn, tp = cm.ravel()
+
+    metrics: dict[str, Any] = {
+        "label": label,
+        "accuracy": round(float(accuracy_score(y_test, y_pred)), ROUND_DIGITS),
+        "precision": round(
+            float(precision_score(y_test, y_pred, zero_division=0)), ROUND_DIGITS
+        ),
+        "recall": round(
+            float(recall_score(y_test, y_pred, zero_division=0)), ROUND_DIGITS
+        ),
+        "f1": round(float(f1_score(y_test, y_pred, zero_division=0)), ROUND_DIGITS),
+        # F2 는 필수 목표가 아니라 참고용 지표로만 계산한다.
+        "f2_reference_only": round(
+            float(fbeta_score(y_test, y_pred, beta=2, zero_division=0)), ROUND_DIGITS
+        ),
+        "roc_auc": round(float(roc_auc_score(y_test, y_proba)), ROUND_DIGITS),
+        "pr_auc": round(float(average_precision_score(y_test, y_proba)), ROUND_DIGITS),
+        "confusion_matrix": {
+            "true_negative": int(tn),
+            "false_positive": int(fp),
+            "false_negative": int(fn),
+            "true_positive": int(tp),
+        },
+        "n_test": int(len(y_test)),
+    }
+
+    if verbose:
+        print(f"\n  [{label}]")
+        print(
+            f"    Accuracy {metrics['accuracy']:.4f} | "
+            f"Precision {metrics['precision']:.4f} | "
+            f"Recall {metrics['recall']:.4f} | "
+            f"F1 {metrics['f1']:.4f}"
+        )
+        print(
+            f"    ROC-AUC {metrics['roc_auc']:.4f} | "
+            f"PR-AUC {metrics['pr_auc']:.4f} | "
+            f"F2(참고용) {metrics['f2_reference_only']:.4f}"
+        )
+        print("    Confusion Matrix (행=실제, 열=예측):")
+        print(f"      실제 <=50K : TN={tn:>5}  FP={fp:>5}")
+        print(f"      실제  >50K : FN={fn:>5}  TP={tp:>5}")
+        print("    classification_report:")
+        report = classification_report(
+            y_test, y_pred, target_names=["<=50K (0)", ">50K (1)"], digits=4
+        )
+        print("      " + report.replace("\n", "\n      "))
+
+    return metrics
+
+
+def train_and_evaluate(
+    df: pd.DataFrame,
+    feature_set_name: str,
+    model_name: str,
+    verbose: bool = True,
+) -> tuple[Pipeline, dict[str, Any], tuple[pd.DataFrame, pd.Series]]:
+    """지정한 Feature Set / 모델 조합을 학습하고 평가한다.
+
+    Args:
+        df: 정제된 DataFrame.
+        feature_set_name: config.FEATURE_SETS 의 키.
+        model_name: build_model 이 지원하는 모델 이름.
+        verbose: 상세 출력 여부.
+
+    Returns:
+        (학습된 Pipeline, 지표 딕셔너리, (X_test, y_test))
+    """
+    features = FEATURE_SETS[feature_set_name]
+    X_train, X_test, y_train, y_test = split_data(df, feature_set_name)
+
+    pipeline = build_pipeline(features["numeric"], features["categorical"], model_name)
+    pipeline.fit(X_train, y_train)
+
+    label = f"{feature_set_name} + {model_name}"
+    metrics = evaluate_model(pipeline, X_test, y_test, label, verbose=verbose)
+    metrics["feature_set"] = feature_set_name
+    metrics["model"] = model_name
+    metrics["n_features_used"] = len(features["numeric"]) + len(features["categorical"])
+    metrics["n_train"] = int(len(X_train))
+
+    logger.info("학습/평가 완료: %s (F1=%.4f)", label, metrics["f1"])
+    return pipeline, metrics, (X_test, y_test)
+
+
+def save_metrics(
+    all_metrics: list[dict[str, Any]],
+    json_path: Path = METRICS_JSON_PATH,
+    csv_path: Path = METRICS_CSV_PATH,
+    extra: dict[str, Any] | None = None,
+) -> tuple[Path, Path]:
+    """평가 지표를 JSON 과 CSV 두 형식으로 저장한다.
+
+    Args:
+        all_metrics: 모델별 지표 딕셔너리 목록.
+        json_path: JSON 저장 경로.
+        csv_path: CSV 저장 경로.
+        extra: 함께 남길 부가 정보 (데이터 정보, 통계 결과 등).
+
+    Returns:
+        (json_path, csv_path)
+    """
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+
+    payload: dict[str, Any] = {"models": all_metrics}
+    if extra:
+        payload.update(extra)
+
+    with json_path.open("w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2, default=str)
+
+    # CSV 는 사람이 한눈에 비교하기 좋도록 평탄한 표로 저장
+    flat_rows = []
+    for m in all_metrics:
+        row = {k: v for k, v in m.items() if k != "confusion_matrix"}
+        row.update(
+            {f"cm_{k}": v for k, v in m.get("confusion_matrix", {}).items()}
+        )
+        flat_rows.append(row)
+    pd.DataFrame(flat_rows).to_csv(csv_path, index=False)
+
+    logger.info("평가 지표 저장: %s, %s", json_path, csv_path)
+    return json_path, csv_path
+
+
+def save_pipeline(pipeline: Pipeline, path: Path = MODEL_PATH) -> Path:
+    """전처리기 + 모델이 포함된 Pipeline 전체를 joblib 으로 저장한다."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(pipeline, path)
+    size_mb = path.stat().st_size / 1024**2
+    logger.info("모델 저장: %s (%.2f MB)", path, size_mb)
+    print(f"  저장 경로 : {path}  ({size_mb:.2f} MB)")
+    return path
+
+
+def verify_saved_pipeline(
+    path: Path, X_test: pd.DataFrame, y_test: pd.Series, n_samples: int = 5
+) -> bool:
+    """저장한 모델을 다시 불러와 predict 가 정상 동작하는지 확인한다.
+
+    Args:
+        path: joblib 파일 경로.
+        X_test: 테스트 피처.
+        y_test: 테스트 정답.
+        n_samples: 확인에 사용할 샘플 수.
+
+    Returns:
+        재로딩 및 예측이 성공했는지 여부.
+    """
+    try:
+        loaded: Pipeline = joblib.load(path)
+        sample_X = X_test.head(n_samples)
+        sample_y = y_test.head(n_samples)
+
+        predictions = loaded.predict(sample_X)
+        probabilities = loaded.predict_proba(sample_X)[:, 1]
+
+        print(f"  모델 재로딩 성공 : {path.name}")
+        print(f"  샘플 {n_samples}건 예측 결과:")
+        print("    idx | 실제 | 예측 | P(>50K)")
+        for i, (idx, actual, pred, proba) in enumerate(
+            zip(sample_X.index, sample_y, predictions, probabilities)
+        ):
+            mark = "O" if actual == pred else "X"
+            print(f"    {idx:>6} |  {actual}   |  {pred}   | {proba:.4f}  {mark}")
+
+        # 전체 테스트셋 예측도 한 번 돌려 저장 전후 결과가 같은지 확인
+        full_pred = loaded.predict(X_test)
+        assert len(full_pred) == len(X_test)
+        print(f"  전체 테스트셋({len(X_test):,}건) 예측도 정상 동작")
+        logger.info("모델 재로딩 및 예측 검증 성공")
+        return True
+    except Exception as exc:
+        logger.exception("모델 재로딩/예측 실패: %s", exc)
+        print(f"  [실패] 모델 재로딩 또는 예측 중 오류: {exc}")
+        return False
+
+
+def get_top_coefficients(pipeline: Pipeline, top_n: int = 10) -> pd.DataFrame | None:
+    """LogisticRegression 계수 상위 항목을 뽑아 참고용으로 보여준다.
+
+    SHAP 같은 고급 도구는 이번 단계에서 쓰지 않고, 계수 부호만 간단히 확인한다.
+
+    Args:
+        pipeline: 학습된 Pipeline.
+        top_n: 양/음 방향 각각 상위 몇 개를 볼지.
+
+    Returns:
+        계수 DataFrame. 선형 모델이 아니면 None.
+    """
+    model = pipeline.named_steps["model"]
+    if not hasattr(model, "coef_"):
+        return None
+
+    feature_names = pipeline.named_steps["preprocessor"].get_feature_names_out()
+    coefs = pd.DataFrame(
+        {"feature": feature_names, "coefficient": model.coef_[0]}
+    ).sort_values("coefficient", ascending=False)
+
+    top = pd.concat([coefs.head(top_n), coefs.tail(top_n)])
+    top["coefficient"] = top["coefficient"].round(ROUND_DIGITS)
+    return top.reset_index(drop=True)

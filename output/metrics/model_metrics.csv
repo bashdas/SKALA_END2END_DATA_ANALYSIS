@@ -1,0 +1,7 @@
+label,accuracy,precision,recall,f1,f2_reference_only,roc_auc,pr_auc,n_test,feature_set,model,n_features_used,n_train,cm_true_negative,cm_false_positive,cm_false_negative,cm_true_positive
+A_full + logistic_regression,0.8565,0.7405,0.6224,0.6764,0.643,0.9095,0.7799,6508,A_full,logistic_regression,13,26029,4598,342,592,976
+A_full + logistic_regression_balanced,0.8085,0.5678,0.8603,0.6841,0.7799,0.9095,0.7779,6508,A_full,logistic_regression_balanced,13,26029,3913,1027,219,1349
+A_full + random_forest,0.8725,0.7919,0.6384,0.7069,0.6641,0.9227,0.8199,6508,A_full,random_forest,13,26029,4677,263,567,1001
+B_no_sensitive + logistic_regression,0.8546,0.7374,0.6161,0.6713,0.637,0.9091,0.7799,6508,B_no_sensitive,logistic_regression,10,26029,4596,344,602,966
+B_no_sensitive + logistic_regression_balanced,0.8087,0.5683,0.8571,0.6834,0.778,0.909,0.7775,6508,B_no_sensitive,logistic_regression_balanced,10,26029,3919,1021,224,1344
+B_no_sensitive + random_forest,0.8723,0.7918,0.6378,0.7065,0.6636,0.9236,0.8235,6508,B_no_sensitive,random_forest,10,26029,4677,263,568,1000

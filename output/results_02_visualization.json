@@ -1,0 +1,13 @@
+{
+  "seaborn": {
+    "file": "output/figures/seaborn_hours_by_income.png",
+    "type": "그룹 비교",
+    "desc": "소득 구간별 주당 근로시간 박스플롯",
+    "insight": "평균 근로시간: >50K 45.5시간 vs <=50K 38.8시간"
+  },
+  "plotly": {
+    "file": "output/figures/plotly_age_by_income.html",
+    "type": "분포",
+    "desc": "소득 구간별 연령 히스토그램 (오버레이)"
+  }
+}

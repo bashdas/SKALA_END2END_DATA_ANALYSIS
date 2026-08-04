@@ -1,0 +1,8 @@
+# 데이터는 git에 올리지 않는다 (데이터 출처는 README.md에 기록)
+data/raw/
+data/processed/
+
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

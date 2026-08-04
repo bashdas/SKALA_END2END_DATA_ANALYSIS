@@ -1,0 +1,27 @@
+{
+  "loading": {
+    "pandas_sec": 0.034,
+    "polars_sec": 0.029,
+    "speedup": 1.2,
+    "shape": [
+      32561,
+      15
+    ]
+  },
+  "eda_raw": {
+    "rows": 32561,
+    "cols": 15,
+    "na_counts": {},
+    "duplicates": 24,
+    "target_dist": {
+      "<=50K": 24720,
+      ">50K": 7841
+    }
+  },
+  "cleaning": {
+    "before": 32561,
+    "after": 32537,
+    "removed_pct": 0.1,
+    "positive_rate": 0.241
+  }
+}

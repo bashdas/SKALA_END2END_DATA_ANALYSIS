@@ -1,0 +1,60 @@
+{
+  "describe": {
+    "age": {
+      "mean": 38.59,
+      "std": 13.64,
+      "q25": 28.0,
+      "q50": 37.0,
+      "q75": 48.0
+    },
+    "education-num": {
+      "mean": 10.08,
+      "std": 2.57,
+      "q25": 9.0,
+      "q50": 10.0,
+      "q75": 12.0
+    },
+    "capital-gain": {
+      "mean": 1078.44,
+      "std": 7387.96,
+      "q25": 0.0,
+      "q50": 0.0,
+      "q75": 0.0
+    },
+    "capital-loss": {
+      "mean": 87.37,
+      "std": 403.1,
+      "q25": 0.0,
+      "q50": 0.0,
+      "q75": 0.0
+    },
+    "hours-per-week": {
+      "mean": 40.44,
+      "std": 12.35,
+      "q25": 40.0,
+      "q50": 40.0,
+      "q75": 45.0
+    }
+  },
+  "correlation_with_target": {
+    "education-num": 0.335,
+    "age": 0.234,
+    "hours-per-week": 0.23,
+    "capital-gain": 0.223,
+    "capital-loss": 0.151
+  },
+  "ttest": {
+    "variable": "hours-per-week",
+    "group_high": {
+      "n": 7839,
+      "mean": 45.47
+    },
+    "group_low": {
+      "n": 24698,
+      "mean": 38.84
+    },
+    "t_stat": 45.095,
+    "p_value": 0.0,
+    "interpretation": "p-value(0.000e+00)가 유의수준 0.05보다 작으므로 귀무가설을 기각한다. 즉, 고소득(>50K) 집단의 주당 근로시간(평균 45.5시간)은 저소득 집단(평균 38.8시간)과 통계적으로 유의미하게 다르다."
+  }
+}

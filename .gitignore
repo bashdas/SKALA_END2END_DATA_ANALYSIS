@@ -1,8 +1,24 @@
-# 데이터는 git에 올리지 않는다 (데이터 출처는 README.md에 기록)
-data/raw/
-data/processed/
-
-__pycache__/
-*.pyc
+# Python
 .venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# macOS / VSCode
 .DS_Store
+.vscode/*.log
+
+# 환경 변수
+.env
+
+# 원본 데이터는 저장소에 올리지 않습니다.
+data/raw/*
+!data/raw/.gitkeep
+
+# 실행 로그
+logs/*.log
+
+# 분석 산출물의 버전 관리 여부는 팀 운영 정책에 따라 결정합니다.
+# outputs/
+# models/

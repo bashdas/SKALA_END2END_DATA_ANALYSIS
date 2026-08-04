@@ -1,0 +1,208 @@
+# Adult Census Income 팀 프로젝트 분석 보고서
+
+| 항목 | 내용 |
+|---|---|
+| 프로젝트 유형 | 팀 기반 End-to-End 데이터 분석 |
+| 데이터셋 | {{ dataset_name }} |
+| 분석 목표 | 연소득 `>50K` 여부에 대한 특성 분석 및 분류 |
+| 분석 기준 원본 행 수 | {{ "{:,}".format(raw_rows) }} |
+| 정제 후 행 수 | {{ "{:,}".format(cleaned_rows) }} |
+| 결과 생성 시각 | {{ generated_at }} |
+
+## 1. 요약
+
+본 프로젝트는 인구통계·고용 특성과 소득 수준의 관계를 분석하고 연소득
+`>50K` 여부를 분류하는 재현 가능한 분석 체계를 구축하였다. 원본 데이터의
+결측 표시와 완전 중복을 정제한 뒤 기술통계, 상관분석, Welch 독립표본
+t-test를 수행하였으며, 전처리와 Logistic Regression을 단일 Pipeline으로
+통합하였다.
+
+정제 데이터의 고소득 비율은 {{ "%.2f"|format(metrics.positive_rate * 100) }}%였고,
+고소득 그룹의 주당 평균 근무시간은 {{ "%.2f"|format(ttest.mean_b) }}시간으로
+저소득 그룹의 {{ "%.2f"|format(ttest.mean_a) }}시간보다 높았다. 평균 차이는
+{% if ttest.p_value < 0.001 %}`p < 0.001`{% else %}`p = {{ "%.4f"|format(ttest.p_value) }}`{% endif %}로
+통계적으로 유의하였다. 분류 모델은 Accuracy {{ "%.4f"|format(metrics.accuracy) }},
+F1-score {{ "%.4f"|format(metrics.f1_score) }}, ROC-AUC
+{{ "%.4f"|format(metrics.roc_auc) }}를 기록하였다.
+
+## 2. 프로젝트 배경과 목표
+
+Adult Census Income 데이터는 수치형·범주형 특성과 결측값을 함께 포함하므로
+데이터 정제, 통계 분석, 시각화, 머신러닝 모델링을 하나의 흐름에서 검증하기에
+적합하다. 본 분석은 다음 질문을 중심으로 구성하였다.
+
+1. 두 소득 그룹은 인구통계·고용 특성에서 어떤 차이를 보이는가?
+2. 두 소득 그룹의 주당 평균 근무시간 차이는 통계적으로 유의한가?
+3. 전처리를 포함한 분류 Pipeline은 고소득 여부를 어느 수준으로 구분하는가?
+4. 동일한 데이터와 설정으로 분석 결과를 재생성할 수 있는가?
+
+작업 범위는 데이터 준비, 분석·시각화, 모델링, 통합·품질 관리로 구분하며,
+각 단계의 산출물은 전체 파이프라인 실행과 테스트를 통해 함께 검토한다.
+
+## 3. 데이터 준비와 품질 관리
+
+### 3.1 처리 기준
+
+- 원본 데이터는 수정하지 않고 `data/raw/`에 보존하였다.
+- 문자열 앞뒤 공백을 제거하고 `?`와 빈 문자열을 결측값으로 정규화하였다.
+- 모든 열이 비어 있는 행과 완전 중복 행을 제거하였다.
+- 모델 입력 결측값은 학습 Pipeline 내부에서 처리하여 데이터 누수를 방지하였다.
+- 정제 결과는 `data/processed/adult_cleaned.csv`로 분리 저장하였다.
+
+### 3.2 Pandas와 Polars 처리 결과 비교
+
+| 도구 | 원본 인식 행 수 | 로딩 시간(초) | 정제 후 행 수 | 제거한 중복 행 | 정제 후 결측값 |
+|---|---:|---:|---:|---:|---:|
+| Pandas | {{ "{:,}".format(pandas_quality.rows_before) }} | {{ "%.4f"|format(pandas_seconds) }} | {{ "{:,}".format(pandas_quality.rows_after) }} | {{ "{:,}".format(pandas_quality.duplicates_removed) }} | {{ "{:,}".format(pandas_quality.missing_values_after) }} |
+| Polars | {{ "{:,}".format(polars_quality.rows_before) }} | {{ "%.4f"|format(polars_seconds) }} | {{ "{:,}".format(polars_quality.rows_after) }} | {{ "{:,}".format(polars_quality.duplicates_removed) }} | {{ "{:,}".format(polars_quality.missing_values_after) }} |
+
+로딩 시간은 하드웨어, 저장 장치, 패키지 버전, 실행 시점의 시스템 상태에 따라
+달라질 수 있다. 엔진별 빈 행 인식 방식의 차이를 고려하여 동일한 정제 기준을
+적용하고, 최종 행·열 크기의 일치 여부를 검증하였다.
+
+### 3.3 열별 데이터 품질
+
+{{ data_quality_table }}
+
+`workclass`, `occupation`, `native-country`에 결측값이 존재한다. 결측이 포함된
+행을 일괄 삭제하지 않고, 범주형 특성의 최빈값 대체를 모델 Pipeline 내부에
+적용하였다.
+
+## 4. 분석 방법
+
+### 4.1 탐색적 분석
+
+수치형 변수의 평균, 표준편차, 사분위수를 산출하고 Pearson 상관계수를
+확인하였다. 연령·주당 근무시간 분포, 교육 수준별 고소득 비율, 직업별 고소득
+비율을 정적·인터랙티브 시각화로 비교하였다.
+
+### 4.2 통계 검정
+
+- 귀무가설: `<=50K`와 `>50K` 그룹의 평균 주당 근무시간은 같다.
+- 대립가설: 두 그룹의 평균 주당 근무시간은 다르다.
+- 검정 방법: Welch 독립표본 t-test
+- 유의수준: {{ ttest.significance_level }}
+
+Welch 검정은 두 그룹의 분산이 같다는 가정을 강제하지 않는다. 검정 결과는
+평균 차이의 통계적 유의성을 판단하는 근거이며 인과효과를 의미하지 않는다.
+
+### 4.3 분류 모델
+
+- 학습 데이터: {{ "{:,}".format(metrics.train_rows) }}행
+- 평가 데이터: {{ "{:,}".format(metrics.test_rows) }}행
+- 수치형 처리: 중앙값 대체 후 표준화
+- 범주형 처리: 최빈값 대체 후 원-핫 인코딩
+- 분류기: Logistic Regression
+- 평가 지표: Accuracy, Precision, Recall, F1-score, ROC-AUC
+
+전처리는 `ColumnTransformer`로 구성하고 분류기와 단일 sklearn
+`Pipeline`으로 통합하였다. 학습·평가 데이터는 목표 클래스 비율을 유지하도록
+계층화 분할하였다.
+
+## 5. 분석 결과
+
+### 5.1 기술통계
+
+{{ descriptive_table }}
+
+### 5.2 상관계수
+
+{{ correlation_table }}
+
+수치형 변수 간 선형 상관은 전반적으로 낮은 수준이다. 따라서 개별 상관계수만으로
+소득 수준을 설명하지 않고 범주형 변수를 포함한 다변량 모델 결과와 함께
+해석하였다.
+
+### 5.3 주당 근무시간 그룹 비교
+
+| 항목 | 결과 |
+|---|---:|
+| 저소득 그룹(`{{ ttest.group_a }}`) 평균 | {{ "%.2f"|format(ttest.mean_a) }}시간 |
+| 고소득 그룹(`{{ ttest.group_b }}`) 평균 | {{ "%.2f"|format(ttest.mean_b) }}시간 |
+| 평균 차이 | {{ "%.2f"|format(ttest.mean_b - ttest.mean_a) }}시간 |
+| t 통계량 | {{ "%.4f"|format(ttest.statistic) }} |
+| p-value | {% if ttest.p_value < 0.001 %}< 0.001{% else %}{{ "%.6f"|format(ttest.p_value) }}{% endif %} |
+| 검정 판단 | 귀무가설 기각 |
+
+고소득 그룹의 평균 주당 근무시간이 더 높으며, 관측된 차이는 유의수준 0.05에서
+통계적으로 유의하다. 이 결과는 두 변수의 연관성을 나타내며 근무시간 증가가
+고소득의 원인임을 증명하지 않는다.
+
+### 5.4 시각화 결과
+
+![Adult Census Income EDA 대시보드]({{ static_chart }})
+
+- 정적 대시보드: [{{ static_chart }}]({{ static_chart }})
+- 직업별 인터랙티브 차트: [{{ interactive_chart }}]({{ interactive_chart }})
+- 표본이 100명 이상인 직업 중 고소득 비율이 가장 높은 직업:
+  `{{ top_occupation }}`({{ "%.2f"|format(top_occupation_rate) }}%)
+
+직업별 비율은 각 직업 집단 내부의 관측 비율이며, 직업 자체의 인과효과나
+개인에 대한 판단 기준으로 사용할 수 없다.
+
+### 5.5 모델 평가
+
+| 지표 | 값 |
+|---|---:|
+| Accuracy | {{ "%.4f"|format(metrics.accuracy) }} |
+| Precision | {{ "%.4f"|format(metrics.precision) }} |
+| Recall | {{ "%.4f"|format(metrics.recall) }} |
+| F1-score | {{ "%.4f"|format(metrics.f1_score) }} |
+| ROC-AUC | {{ "%.4f"|format(metrics.roc_auc) }} |
+| 저장 후 재로딩 예측 일치 | {{ metrics.reload_prediction_match }} |
+
+ROC-AUC는 두 클래스를 구분하는 순위 성능이 양호함을 보여 준다. 반면 고소득
+클래스 Recall은 {{ "%.2f"|format(metrics.recall * 100) }}%이므로 실제 고소득
+관측치 일부를 놓친다. 모델 활용 목적에 따라 분류 임계값 조정과 클래스별 오류
+비용 검토가 필요하다.
+
+## 6. 결론
+
+- 정제 후 {{ "{:,}".format(cleaned_rows) }}개 관측치가 분석에 사용되었다.
+- 전체 정제 데이터의 고소득 비율은
+  {{ "%.2f"|format(metrics.positive_rate * 100) }}%였다.
+- 고소득 그룹은 저소득 그룹보다 주당 평균 근무시간이
+  {{ "%.2f"|format(ttest.mean_b - ttest.mean_a) }}시간 높았으며 차이는 통계적으로
+  유의하였다.
+- Logistic Regression Pipeline은 Accuracy
+  {{ "%.2f"|format(metrics.accuracy * 100) }}%, ROC-AUC
+  {{ "%.4f"|format(metrics.roc_auc) }}를 기록하였다.
+- 데이터 준비부터 보고서 생성까지의 과정을 하나의 명령으로 재현할 수 있다.
+
+## 7. 한계와 윤리적 고려
+
+- 미국 인구조사 기반의 과거 데이터이므로 현재의 다른 지역·집단에 결과를
+  일반화하기 어렵다.
+- 성별과 인종 등 민감 특성이 포함되어 있어 실제 의사결정에 적용하기 전에
+  그룹별 오류율과 공정성을 별도로 검증해야 한다.
+- 관측 데이터의 상관관계와 t-test 결과만으로 인과관계를 판단할 수 없다.
+- 단일 데이터 분할과 단일 선형 분류기를 사용했으므로 교차검증, 대안 모델,
+  하이퍼파라미터 비교가 필요하다.
+- 고소득 클래스 Recall 개선을 위해 임계값 조정과 불균형 대응 전략을 검토할
+  수 있다.
+
+## 8. 재현 방법
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python run.py
+pytest
+```
+
+전체 실행 절차와 산출물 검증 기준은 `RUNBOOK.md`와
+`PROJECT_CHECKLIST.md`에 정리되어 있다.
+
+## 9. 산출물
+
+- 정제 데이터: `data/processed/adult_cleaned.csv`
+- 데이터 품질: `outputs/data_quality_summary.csv`
+- 기술통계: `outputs/descriptive_statistics.csv`
+- 상관계수: `outputs/correlation_matrix.csv`
+- 정적 시각화: `{{ static_chart }}`
+- 인터랙티브 시각화: `{{ interactive_chart }}`
+- 모델 평가: `outputs/model_metrics.json`
+- 혼동행렬: `outputs/confusion_matrix.csv`
+- 저장 모델: `{{ model_file }}`
+- 실행 로그: `logs/pipeline.log`

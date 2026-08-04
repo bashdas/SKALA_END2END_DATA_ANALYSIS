@@ -1,0 +1,16 @@
+,dtype,missing_count,missing_rate_percent,unique_count
+age,int64,0,0.0,73
+workclass,string,1836,5.64,8
+fnlwgt,int64,0,0.0,21648
+education,string,0,0.0,16
+education-num,int64,0,0.0,16
+marital-status,string,0,0.0,7
+occupation,string,1843,5.66,14
+relationship,string,0,0.0,6
+race,string,0,0.0,5
+sex,string,0,0.0,2
+capital-gain,int64,0,0.0,119
+capital-loss,int64,0,0.0,92
+hours-per-week,int64,0,0.0,94
+native-country,string,582,1.79,41
+income,string,0,0.0,2

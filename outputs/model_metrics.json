@@ -1,0 +1,10 @@
+{
+  "train_rows": 26029,
+  "test_rows": 6508,
+  "accuracy": 0.8567916410571604,
+  "precision": 0.7434915773353752,
+  "recall": 0.6192602040816326,
+  "f1_score": 0.6757132915796799,
+  "roc_auc": 0.9099749287366768,
+  "reload_prediction_match": true
+}

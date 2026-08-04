@@ -1,0 +1,3 @@
+,predicted_<=50K,predicted_>50K
+actual_<=50K,4605,335
+actual_>50K,597,971

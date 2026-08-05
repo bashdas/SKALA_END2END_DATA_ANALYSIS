@@ -12,9 +12,11 @@
 4. 소득 타깃을 이진 값으로 변환한다.
 5. 정제 단계를 순서대로 조합한다.
 6. 정제 결과를 Parquet 또는 CSV로 저장한다.
+7. 클래스 불균형 완화를 위한 학습 데이터 언더샘플링을 제공한다.
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-05: 다수 클래스 랜덤 언더샘플링 함수(undersample_majority)를 추가함.
 ==============================================================================
 """
 
@@ -29,7 +31,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.config import MISSING_TOKEN, PROCESSED_DATA_PATH, TARGET_COLUMN
+from src.config import (
+    MISSING_TOKEN,
+    PROCESSED_DATA_PATH,
+    RANDOM_STATE,
+    TARGET_COLUMN,
+    UNDERSAMPLE_RATIO,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -202,3 +210,97 @@ def save_processed(
         logger.warning("parquet 저장 실패(%s) -> CSV 로 저장: %s", exc, fallback)
         df.to_csv(fallback, index=False)
         return fallback
+
+
+# -----------------------------------------------------------------------------
+# 7. 학습 데이터 언더샘플링 (클래스 불균형 완화)
+# -----------------------------------------------------------------------------
+def undersample_majority(
+    X: pd.DataFrame,
+    y: pd.Series,
+    ratio: float = UNDERSAMPLE_RATIO,
+    random_state: int = RANDOM_STATE,
+    verbose: bool = True,
+) -> tuple[pd.DataFrame, pd.Series]:
+    """다수 클래스를 무작위로 덜어내어 학습 데이터의 클래스 비율을 맞춘다.
+
+    [반드시 학습 데이터에만 적용한다]
+        train_test_split 이후의 (X_train, y_train)에만 호출해야 한다.
+        테스트 데이터에 적용하면 평가 대상 분포가 실제 모집단(고소득 24.09%)과
+        달라져 성능 지표 자체가 현실을 설명하지 못하게 된다.
+        분할 이전 전체 DataFrame에 적용하는 것도 같은 이유로 금지한다.
+
+    [이 데이터에서의 타당성]
+        Adult 데이터의 불균형은 약 3.15:1(75.91% / 24.09%)로 심하지 않다.
+        1:1로 맞추면 다수 클래스 약 16,900행이 버려져 학습 데이터가 절반 수준으로
+        줄어든다. 따라서 이 함수는 class_weight='balanced'를 대체하는 기본 전략이
+        아니라, 같은 조건에서 비교하기 위한 실험 수단으로 사용한다.
+
+    [해석 시 주의]
+        언더샘플링으로 학습한 모델은 사전확률이 인위적으로 바뀌므로
+        predict_proba 값이 실제보다 높게 나온다(보정이 깨진다).
+        확률값 자체를 의사결정에 쓰려면 별도 보정 또는 임계값 조정이 필요하다.
+        Recall은 오르고 Precision은 내려가는 방향으로 움직이는 것이 일반적이다.
+
+    Args:
+        X: 학습 피처 DataFrame.
+        y: 학습 타깃 Series (0/1 이진값).
+        ratio: 남길 (다수 클래스 / 소수 클래스) 비율. 1.0이면 1:1 균형이다.
+        random_state: 표본 재현성을 위한 난수 시드.
+        verbose: 샘플링 전후 분포를 출력할지 여부.
+
+    Returns:
+        (X_resampled, y_resampled). 원본 인덱스를 유지한 채 행 순서만 섞여 있다.
+
+    Raises:
+        ValueError: 타깃 클래스가 2개가 아니거나 ratio가 0 이하인 경우.
+    """
+    if ratio <= 0:
+        raise ValueError(f"ratio 는 0보다 커야 합니다: {ratio}")
+
+    counts = y.value_counts()
+    if len(counts) != 2:
+        raise ValueError(f"이진 분류 타깃이 아닙니다. 클래스 수={len(counts)}")
+
+    majority_label = counts.idxmax()
+    minority_label = counts.idxmin()
+    n_majority = int(counts[majority_label])
+    n_minority = int(counts[minority_label])
+
+    # 목표 개수가 현재 다수 클래스 수를 넘으면 샘플링 자체가 무의미하므로 상한을 둔다.
+    n_keep = min(n_majority, int(round(n_minority * ratio)))
+
+    majority_index = y.index[y == majority_label]
+    minority_index = y.index[y == minority_label]
+
+    rng = np.random.default_rng(random_state)
+    kept_majority = rng.choice(majority_index.to_numpy(), size=n_keep, replace=False)
+
+    # 클래스별로 이어 붙이면 앞뒤가 한 클래스로 몰리므로, 학습 전에 행 순서를 섞는다.
+    resampled_index = np.concatenate([kept_majority, minority_index.to_numpy()])
+    rng.shuffle(resampled_index)
+
+    X_resampled = X.loc[resampled_index]
+    y_resampled = y.loc[resampled_index]
+
+    if verbose:
+        print(
+            f"    언더샘플링 전 : 다수({majority_label})={n_majority:,} / "
+            f"소수({minority_label})={n_minority:,} "
+            f"(총 {n_majority + n_minority:,}행)"
+        )
+        print(
+            f"    언더샘플링 후 : 다수({majority_label})={n_keep:,} / "
+            f"소수({minority_label})={n_minority:,} "
+            f"(총 {len(y_resampled):,}행, "
+            f"{n_majority - n_keep:,}행 제거)"
+        )
+
+    logger.info(
+        "언더샘플링 완료: %d행 -> %d행 (다수 클래스 %d행 제거, ratio=%.2f)",
+        n_majority + n_minority,
+        len(y_resampled),
+        n_majority - n_keep,
+        ratio,
+    )
+    return X_resampled, y_resampled

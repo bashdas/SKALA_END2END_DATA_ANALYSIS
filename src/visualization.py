@@ -189,7 +189,10 @@ def plot_income_distribution(df: pd.DataFrame) -> Path:
             color="#52514e",
         )
 
-    ax.set_title("소득 클래스 분포 (Adult Census Income)")
+    # 이 차트는 '전체 정제 데이터'의 분포이며 모집단 설명이 목적이다.
+    # 언더샘플링은 분할 이후 학습 데이터에만 적용하므로 이 차트는 균형을 이루지 않는다.
+    # 언더샘플링 적용 결과는 08_undersampling_class_balance.png 에서 확인한다.
+    ax.set_title("소득 클래스 분포 (전체 데이터, 원본 비율)")
     ax.set_xlabel("연간 소득 구간")
     ax.set_ylabel("응답자 수 (명)")
     ax.set_ylim(0, counts.max() * 1.18)
@@ -361,6 +364,70 @@ def plot_capital_activity_by_income(df: pd.DataFrame) -> Path:
     ax.set_ylabel("0보다 큰 값의 비율 (%)")
     ax.legend(title="자본소득 활동")
     return _save(fig, "07_capital_activity_by_income.png")
+
+def plot_undersampling_balance(
+    y_train_before: pd.Series,
+    y_train_after: pd.Series,
+    y_test: pd.Series,
+) -> Path:
+    """언더샘플링 전후의 학습 데이터 클래스 균형과 테스트 데이터 보존을 함께 보여준다.
+
+    01_income_distribution.png 는 '전체 데이터'의 원본 분포를 그리므로 불균형 상태가
+    그대로 나타난다. 언더샘플링은 분할 이후 학습 데이터에만 적용되므로, 그 효과는
+    이 차트에서 확인해야 한다.
+
+    세 번째 묶음(테스트 데이터)이 원본 비율을 유지하는지가 중요하다.
+    테스트 데이터까지 균형을 맞추면 평가 기준 자체가 현실과 달라진다.
+
+    Args:
+        y_train_before: 언더샘플링 이전 학습 타깃.
+        y_train_after: 언더샘플링 이후 학습 타깃.
+        y_test: 테스트 타깃 (언더샘플링을 적용하지 않는다).
+
+    Returns:
+        저장된 PNG 파일 경로이다.
+    """
+    groups = {
+        "학습 데이터\n(언더샘플링 전)": y_train_before,
+        "학습 데이터\n(언더샘플링 후)": y_train_after,
+        "테스트 데이터\n(원본 비율 유지)": y_test,
+    }
+
+    labels = list(groups.keys())
+    low_counts = [int((y == 0).sum()) for y in groups.values()]
+    high_counts = [int((y == 1).sum()) for y in groups.values()]
+
+    x = np.arange(len(labels))
+    width = 0.35
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    bars_low = ax.bar(x - width / 2, low_counts, width, label="<=50K", color=COLOR_LOW)
+    bars_high = ax.bar(
+        x + width / 2, high_counts, width, label=">50K", color=COLOR_HIGH
+    )
+
+    # 균형 여부는 절대 개수보다 비율로 판단해야 하므로 두 값을 함께 표기한다.
+    top = max(low_counts + high_counts)
+    for bars, counts in ((bars_low, low_counts), (bars_high, high_counts)):
+        for bar, value, y in zip(bars, counts, groups.values()):
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                value + top * 0.015,
+                f"{value:,}\n({value / len(y) * 100:.1f}%)",
+                ha="center",
+                va="bottom",
+                fontsize=9,
+                color="#52514e",
+            )
+
+    ax.set_title("언더샘플링 전후 클래스 균형 (학습 데이터에만 적용)")
+    ax.set_ylabel("표본 수 (명)")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels)
+    ax.set_ylim(0, top * 1.2)
+    ax.legend(title="연간 소득 구간")
+    return _save(fig, "08_undersampling_class_balance.png")
+
 
 def create_seaborn_charts(df: pd.DataFrame) -> list[Path]:
     """Seaborn 정적 차트 7종을 모두 생성한다.

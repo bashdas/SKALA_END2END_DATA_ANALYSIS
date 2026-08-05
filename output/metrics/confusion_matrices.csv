@@ -2,5 +2,7 @@
 A_full + logistic_regression,A_full,logistic_regression,4598,342,592,976
 B_no_sensitive + logistic_regression,B_no_sensitive,logistic_regression,4596,344,602,966
 B_no_sensitive + logistic_regression_balanced,B_no_sensitive,logistic_regression_balanced,3919,1021,224,1344
+B_no_sensitive + logistic_regression + undersample,B_no_sensitive,logistic_regression,3863,1077,207,1361
 B_no_sensitive + random_forest,B_no_sensitive,random_forest,4677,263,568,1000
+B_no_sensitive + random_forest + undersample,B_no_sensitive,random_forest,3860,1080,168,1400
 C_engineered + logistic_regression,C_engineered,logistic_regression,4606,334,590,978

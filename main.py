@@ -41,9 +41,14 @@ from src.modeling import (
     train_and_evaluate,
     verify_saved_pipeline,
 )
-from src.preprocessing import clean_data, save_processed
+from src.preprocessing import clean_data, save_processed, undersample_majority
+from src.report import generate_report
 from src.statistics import run_statistics
-from src.visualization import create_plotly_charts, create_seaborn_charts
+from src.visualization import (
+    create_plotly_charts,
+    create_seaborn_charts,
+    plot_undersampling_balance,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,12 +57,17 @@ logger = logging.getLogger(__name__)
 # -----------------------------------------------------------------------------
 # 2. 모델 비교 계획
 # -----------------------------------------------------------------------------
-MODEL_PLAN: list[tuple[str, str]] = [
-    ("A_full", "logistic_regression"),
-    ("B_no_sensitive", "logistic_regression"),
-    ("B_no_sensitive", "logistic_regression_balanced"),
-    ("B_no_sensitive", "random_forest"),
-    ("C_engineered", "logistic_regression"),
+# (Feature Set, 모델, 학습 데이터 언더샘플링 여부)
+# 불균형 대응 방식 3가지를 같은 Feature Set(B)에서 비교한다.
+#   1) 아무 처리 없음  2) class_weight='balanced'  3) 다수 클래스 언더샘플링
+MODEL_PLAN: list[tuple[str, str, bool]] = [
+    ("A_full", "logistic_regression", False),
+    ("B_no_sensitive", "logistic_regression", False),
+    ("B_no_sensitive", "logistic_regression_balanced", False),
+    ("B_no_sensitive", "logistic_regression", True),
+    ("B_no_sensitive", "random_forest", False),
+    ("B_no_sensitive", "random_forest", True),
+    ("C_engineered", "logistic_regression", False),
 ]
 
 
@@ -153,21 +163,26 @@ def run() -> int:
     all_metrics: list[dict[str, Any]] = []
     trained: dict[str, Any] = {}
 
-    for feature_set_name, model_name in MODEL_PLAN:
+    for feature_set_name, model_name, undersample in MODEL_PLAN:
         pipeline, metrics, _ = train_and_evaluate(
-            df, feature_set_name, model_name
+            df, feature_set_name, model_name, undersample=undersample
         )
         all_metrics.append(metrics)
-        trained[f"{feature_set_name}|{model_name}"] = pipeline
+        suffix = "|undersample" if undersample else ""
+        trained[f"{feature_set_name}|{model_name}{suffix}"] = pipeline
 
     print("\n  --- 전체 비교 요약 ---")
-    header = f"  {'조합':<46}{'Acc':>8}{'Prec':>8}{'Recall':>8}{'F1':>8}{'ROC':>8}{'PR':>8}"
+    header = (
+        f"  {'조합':<52}{'Acc':>8}{'Prec':>8}{'Recall':>8}{'F1':>8}"
+        f"{'ROC':>8}{'PR':>8}{'n_train':>9}"
+    )
     print(header)
     print("  " + "-" * (len(header) - 2))
     for m in all_metrics:
         print(
-            f"  {m['label']:<46}{m['accuracy']:>8.4f}{m['precision']:>8.4f}"
-            f"{m['recall']:>8.4f}{m['f1']:>8.4f}{m['roc_auc']:>8.4f}{m['pr_auc']:>8.4f}"
+            f"  {m['label']:<52}{m['accuracy']:>8.4f}{m['precision']:>8.4f}"
+            f"{m['recall']:>8.4f}{m['f1']:>8.4f}{m['roc_auc']:>8.4f}"
+            f"{m['pr_auc']:>8.4f}{m['n_train']:>9,}"
         )
     print(
         "\n  해석 참고: class_weight='balanced' 는 Recall 을 올리는 대신 Precision 을"
@@ -175,6 +190,36 @@ def run() -> int:
         "             어떤 쪽이 더 적절한지는 활용 사례가 정해진 뒤 판단합니다"
         " (2차 단계 과제)."
     )
+    print(
+        "\n  불균형 대응 비교 시 유의사항:\n"
+        "    - 언더샘플링은 학습 데이터에만 적용했고, 테스트셋은 원본 비율"
+        " (고소득 24.09%)을 유지합니다.\n"
+        "      따라서 모든 행의 지표는 동일한 기준으로 비교할 수 있습니다.\n"
+        "    - 언더샘플링 모델은 n_train 열에서 보이듯 학습 데이터를 절반 가까이"
+        " 버립니다.\n"
+        "      같은 균형 효과를 데이터 손실 없이 얻으려면 class_weight='balanced'"
+        " 가 유리합니다.\n"
+        "    - ROC-AUC / PR-AUC 는 임계값과 무관한 순위 지표이므로, 불균형 처리로"
+        " 크게 개선되지 않는다면\n"
+        "      실제로 필요한 것은 재표본추출이 아니라 임계값 조정일 가능성이"
+        " 높습니다.\n"
+        "    - 언더샘플링 모델의 predict_proba 는 사전확률이 바뀌어 보정이 깨진"
+        " 상태이므로,\n"
+        "      확률값 자체를 그대로 의사결정에 사용하면 안 됩니다."
+    )
+
+    # 언더샘플링이 실제로 적용되었는지 눈으로 확인할 수 있도록 전후 분포를 남긴다.
+    # (01_income_distribution.png 는 전체 데이터의 원본 분포이므로 균형을 이루지 않는다.)
+    X_train_before, _, y_train_before, y_test_balance = split_data(
+        df, config.DEFAULT_FEATURE_SET
+    )
+    _, y_train_after = undersample_majority(
+        X_train_before, y_train_before, verbose=False
+    )
+    balance_path = plot_undersampling_balance(
+        y_train_before, y_train_after, y_test_balance
+    )
+    print(f"\n  언더샘플링 전후 분포 차트 : {balance_path}")
 
     # -----------------------------------------------------------------------------
     # 3-11. 평가 지표 및 상세 결과 저장
@@ -237,6 +282,20 @@ def run() -> int:
             " 인과관계가 아닙니다."
         )
 
+    # -----------------------------------------------------------------------------
+    # 3-14. 분석 리포트 자동 생성
+    # -----------------------------------------------------------------------------
+    section("16단계. report.md 자동 생성")
+    report_path = generate_report(
+        eda_summary,
+        stats_summary,
+        all_metrics,
+        loader_comparison,
+        png_paths + [balance_path],
+        html_paths,
+    )
+    print(f"  리포트 저장 : {report_path}")
+
     elapsed = time.perf_counter() - started
     section(f"완료 — 총 소요 시간 {elapsed:.1f}초")
     print("  생성된 산출물:")
@@ -245,11 +304,13 @@ def run() -> int:
         print(f"    - 정적 차트   : {path}")
     for path in html_paths:
         print(f"    - 인터랙티브  : {path}")
+    print(f"    - 균형 차트   : {balance_path}")
     print(f"    - 평가 지표   : {json_path}")
     print(f"    - 혼동행렬   : {confusion_path}")
     print(f"    - 테스트 예측 : {prediction_path}")
     print(f"    - 저장 모델   : {model_path}")
     print(f"    - 실행 로그   : {config.LOG_PATH}")
+    print(f"    - 분석 리포트 : {report_path}")
     print("\n  다음 단계(2차)에서 할 일: 활용 사례 확정 -> 핵심 지표 선정 ->")
     print("  임계값 조정 및 리팩토링 -> report.md 자동 생성")
     return 0

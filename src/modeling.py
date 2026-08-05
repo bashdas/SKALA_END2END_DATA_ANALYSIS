@@ -17,6 +17,7 @@
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-06: 타켓 컬럼 불균명 파악 후 랜덤 언더샘플링 적용 기능을 추가함. 
 ==============================================================================
 """
 
@@ -62,7 +63,9 @@ from src.config import (
     ROUND_DIGITS,
     TARGET_COLUMN,
     TEST_SIZE,
+    UNDERSAMPLE_RATIO,
 )
+from src.preprocessing import undersample_majority
 
 logger = logging.getLogger(__name__)
 
@@ -263,14 +266,22 @@ def train_and_evaluate(
     df: pd.DataFrame,
     feature_set_name: str,
     model_name: str,
+    undersample: bool = False,
+    undersample_ratio: float = UNDERSAMPLE_RATIO,
     verbose: bool = True,
 ) -> tuple[Pipeline, dict[str, Any], tuple[pd.DataFrame, pd.Series]]:
     """지정한 Feature Set / 모델 조합을 학습하고 평가한다.
+
+    언더샘플링은 분할 이후 학습 데이터에만 적용한다.
+    테스트 데이터는 항상 원본 클래스 비율(고소득 24.09%)을 유지하므로,
+    언더샘플링 여부와 무관하게 모든 조합의 지표를 같은 기준으로 비교할 수 있다.
 
     Args:
         df: 정제된 DataFrame.
         feature_set_name: config.FEATURE_SETS 의 키.
         model_name: build_model 이 지원하는 모델 이름.
+        undersample: 학습 데이터에 다수 클래스 언더샘플링을 적용할지 여부.
+        undersample_ratio: 남길 (다수 클래스 / 소수 클래스) 비율. 1.0이면 1:1.
         verbose: 상세 출력 여부.
 
     Returns:
@@ -279,13 +290,24 @@ def train_and_evaluate(
     features = FEATURE_SETS[feature_set_name]
     X_train, X_test, y_train, y_test = split_data(df, feature_set_name)
 
+    label = f"{feature_set_name} + {model_name}"
+    if undersample:
+        label = f"{label} + undersample"
+        if verbose:
+            print(f"\n  [{label}] 학습 데이터 언더샘플링")
+        # 테스트 데이터에는 적용하지 않으므로 평가 기준 분포는 그대로 유지된다.
+        X_train, y_train = undersample_majority(
+            X_train, y_train, ratio=undersample_ratio, verbose=verbose
+        )
+
     pipeline = build_pipeline(features["numeric"], features["categorical"], model_name)
     pipeline.fit(X_train, y_train)
 
-    label = f"{feature_set_name} + {model_name}"
     metrics = evaluate_model(pipeline, X_test, y_test, label, verbose=verbose)
     metrics["feature_set"] = feature_set_name
     metrics["model"] = model_name
+    metrics["undersample"] = bool(undersample)
+    metrics["undersample_ratio"] = float(undersample_ratio) if undersample else None
     metrics["n_features_used"] = len(features["numeric"]) + len(features["categorical"])
     metrics["n_train"] = int(len(X_train))
 

@@ -10,9 +10,11 @@
 2. 컬럼명과 문자열 정리 규칙을 검증한다.
 3. 결측 토큰과 타깃 변환 규칙을 검증한다.
 4. 통합 정제 결과를 검증한다.
+5. 다수 클래스 언더샘플링 규칙을 검증한다.
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-05: undersample_majority 테스트를 추가함.
 ==============================================================================
 """
 
@@ -31,6 +33,7 @@ from src.preprocessing import (
     replace_missing_token,
     strip_string_columns,
     to_snake_case,
+    undersample_majority,
 )
 
 
@@ -110,3 +113,59 @@ def test_clean_data_removes_duplicates_and_renames() -> None:
     assert "education-num" not in cleaned.columns
     assert cleaned["income"].dtype == np.int8
     assert cleaned["workclass"].isna().sum() == 1
+
+
+# -----------------------------------------------------------------------------
+# 5. 언더샘플링 검증
+# -----------------------------------------------------------------------------
+def make_imbalanced_xy() -> tuple[pd.DataFrame, pd.Series]:
+    """다수 클래스 80행, 소수 클래스 20행의 불균형 학습 데이터를 만든다."""
+    y = pd.Series([0] * 80 + [1] * 20, name="income")
+    X = pd.DataFrame({"age": np.arange(100, dtype=float)}, index=y.index)
+    return X, y
+
+
+def test_undersample_balances_classes_one_to_one() -> None:
+    """ratio=1.0 이 다수 클래스를 소수 클래스와 같은 개수로 줄이는지 검증한다."""
+    X, y = make_imbalanced_xy()
+    X_res, y_res = undersample_majority(X, y, ratio=1.0, verbose=False)
+
+    counts = y_res.value_counts()
+    assert counts[0] == 20 and counts[1] == 20
+    # 소수 클래스는 한 행도 잃지 않아야 한다.
+    assert (y_res == 1).sum() == (y == 1).sum()
+    # X와 y의 행이 어긋나면 학습 자체가 무의미해지므로 정렬을 확인한다.
+    assert len(X_res) == len(y_res)
+    assert list(X_res.index) == list(y_res.index)
+
+
+def test_undersample_keeps_partial_ratio() -> None:
+    """ratio=2.0 이 다수 클래스를 소수 클래스의 2배만 남기는지 검증한다."""
+    X, y = make_imbalanced_xy()
+    _, y_res = undersample_majority(X, y, ratio=2.0, verbose=False)
+
+    assert y_res.value_counts()[0] == 40
+
+
+def test_undersample_is_reproducible_and_subsets_original() -> None:
+    """같은 시드는 같은 표본을 만들고, 원본에 없는 행은 생기지 않아야 한다."""
+    X, y = make_imbalanced_xy()
+    _, first = undersample_majority(X, y, random_state=42, verbose=False)
+    _, second = undersample_majority(X, y, random_state=42, verbose=False)
+
+    assert sorted(first.index) == sorted(second.index)
+    # 언더샘플링은 행을 덜어낼 뿐 새 행을 만들지 않는다(중복 생성 금지).
+    assert set(first.index).issubset(set(y.index))
+    assert first.index.is_unique
+
+
+def test_undersample_rejects_invalid_input() -> None:
+    """잘못된 ratio와 단일 클래스 입력이 명확한 예외로 거부되는지 검증한다."""
+    X, y = make_imbalanced_xy()
+
+    with pytest.raises(ValueError):
+        undersample_majority(X, y, ratio=0.0, verbose=False)
+
+    single_class = pd.Series([0] * 100, name="income", index=y.index)
+    with pytest.raises(ValueError):
+        undersample_majority(X, single_class, verbose=False)

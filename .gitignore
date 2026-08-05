@@ -1,8 +1,22 @@
-# 데이터는 git에 올리지 않는다 (데이터 출처는 README.md에 기록)
-data/raw/
-data/processed/
-
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# 데이터 (원본은 URL에서 다시 받을 수 있으므로 커밋하지 않음)
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# 실행 산출물
+output/models/*
+output/run.log
+
+# OS / 에디터
 .DS_Store
+.vscode/
+.idea/

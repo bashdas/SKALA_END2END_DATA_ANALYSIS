@@ -1,6 +1,6 @@
 """
 ==============================================================================
-작성자: SKALA 4기 데이터 분석 프로젝트 팀
+작성자: 판교 1반 3조
 작성 목적: 전처리와 분류 모델을 Pipeline으로 결합하고 학습·평가·저장·재검증한다.
 작성일: 2026-08-05
 과제명(또는 파일명·역할): 머신러닝 Pipeline 학습 및 평가 모듈
@@ -235,7 +235,11 @@ def evaluate_model(
     y_pred = pipeline.predict(X_test)
     y_proba = pipeline.predict_proba(X_test)[:, 1]
 
-    cm = confusion_matrix(y_test, y_pred)
+    # labels 를 명시하지 않으면 등장한 클래스만으로 행렬이 만들어져,
+    # 한 클래스만 나타나는 입력에서 1x1 행렬이 되어 ravel 언패킹이 실패한다.
+    # 이진 분류 라벨을 고정해 항상 2x2 를 보장한다.
+    # (양쪽 클래스가 모두 있는 정상 실행에서는 결과가 동일하다.)
+    cm = confusion_matrix(y_test, y_pred, labels=[0, 1])
     tn, fp, fn, tp = cm.ravel()
 
     metrics: dict[str, Any] = {
@@ -465,7 +469,11 @@ def get_top_coefficients(pipeline: Pipeline, top_n: int = 10) -> pd.DataFrame | 
         {"feature": feature_names, "coefficient": model.coef_[0]}
     ).sort_values("coefficient", ascending=False)
 
+    # 피처 수가 2*top_n 보다 적으면 head 와 tail 이 겹쳐 같은 행이 두 번 들어간다.
+    # 원본 인덱스는 고유하므로 중복 인덱스를 제거해 방어한다.
+    # (피처가 충분한 정상 케이스에서는 겹치는 행이 없어 결과가 달라지지 않는다.)
     top = pd.concat([coefs.head(top_n), coefs.tail(top_n)])
+    top = top[~top.index.duplicated(keep="first")]
     top["coefficient"] = top["coefficient"].round(ROUND_DIGITS)
     return top.reset_index(drop=True)
 

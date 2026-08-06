@@ -29,9 +29,11 @@ python -m pytest tests/ -q
 
 ### 최종 저장 모델
 
-**`B_final` + Balanced Logistic Regression** (`output/models/adult_income_pipeline.joblib`)
+**`B_final` + HistGradientBoosting** (`output/models/adult_income_pipeline.joblib`)
 
-활용 컨셉이 1차 스크리닝이라 미탐(고소득자를 놓치는 것)이 더 큰 비용이므로 Recall을 우선했습니다. Balanced LR은 전체 학습 데이터를 쓰면서 Recall이 충분히 높고(0.858), 계수 해석과 임계값 조정이 가능합니다. RandomForest + 언더샘플링이 Recall·F2는 더 높지만 오탐이 많고 학습 데이터를 절반 가까이 버립니다.
+모델 비교 결과 Accuracy·F1·PR-AUC에서 가장 우수해 범용 기본 모델로 저장합니다. 다만 활용 목적에 따라 우선해야 할 지표가 달라지므로, 목적별 권장 모델은 `output/report.md`의 **목적별 모델 선택 가이드** 표로 함께 제시합니다.
+
+부스팅 계열이라 회귀계수가 없으므로, 변수의 방향 해석이 필요할 때는 로지스틱 회귀 조합의 계수를 참고합니다. `A_full + LogisticRegression`은 `race`·`sex`를 포함해 격차 방향까지, `B_final + LogisticRegression`은 저장 모델과 동일한 변수 구성의 방향을 보여줍니다. 즉 예측은 HistGradientBoosting으로 하고 설명은 로지스틱 계수로 참고하는 구성입니다.
 
 ### 파생변수
 
@@ -74,10 +76,10 @@ python -m pytest tests/ -q
 |---|---|
 | `A_full + LogisticRegression` | 민감 변수 포함 시의 격차 설명 기준선 |
 | `B_final + LogisticRegression` | 불균형 보정 전 기준 |
-| `B_final + Balanced LogisticRegression` | **최종 저장 모델** |
+| `B_final + Balanced LogisticRegression` | 계수 해석이 필요한 경우의 대안 |
 | `B_final + RandomForest` | Precision 중심 후보 |
 | `B_final + RandomForest (언더샘플링)` | Recall·F2 최고, 미탐 최소 시나리오 |
-| `B_final + HistGradientBoosting` | 종합 성능 최우수 |
+| `B_final + HistGradientBoosting` | 종합 성능 최우수 — **최종 저장 모델** |
 
 언더샘플링은 `train_test_split` 이후 학습 데이터에만 적용하며, 테스트셋은 항상 원본 클래스 비율을 유지해 모든 행을 같은 기준으로 비교합니다.
 

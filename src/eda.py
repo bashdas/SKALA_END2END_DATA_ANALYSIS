@@ -1,6 +1,6 @@
 """
 ==============================================================================
-작성자: SKALA 4기 데이터 분석 프로젝트 팀
+작성자: 판교 1반 3조
 작성 목적: 정제 데이터의 구조, 품질, 분포, 그룹별 비율을 점검하고 결과표를 저장한다.
 작성일: 2026-08-05
 과제명(또는 파일명·역할): 탐색적 데이터 분석 및 EDA 결과 저장 모듈
@@ -162,8 +162,28 @@ def show_target_distribution(
 # -----------------------------------------------------------------------------
 # 4. 그룹별 고소득 비율 요약
 # -----------------------------------------------------------------------------
-def summarize_group_ratio(df: pd.DataFrame, group_column: str) -> pd.DataFrame:
-    """지정한 그룹별 표본 수와 고소득 비율을 계산한다.
+def compute_group_income_ratio(
+    df: pd.DataFrame,
+    group_column: str,
+    count_name: str = "sample_count",
+    high_income_name: str = "high_income_count",
+    ratio_name: str = "high_income_rate_percent",
+    round_digits: int | None = 2,
+    sort_by_ratio: bool = False,
+) -> pd.DataFrame:
+    """그룹별 표본 수와 고소득 비율을 계산하는 공통 집계 함수이다.
+
+    EDA 요약표와 시각화가 같은 집계를 서로 다른 컬럼명·정렬·반올림 규칙으로
+    사용하므로, 계산은 여기서 한 번만 하고 표기 규칙만 인자로 받는다.
+
+    Args:
+        df: 정제된 DataFrame.
+        group_column: 그룹 기준 컬럼명. 결측 행은 집계에서 제외한다.
+        count_name: 표본 수 컬럼에 사용할 이름.
+        high_income_name: 고소득 인원 컬럼에 사용할 이름.
+        ratio_name: 고소득 비율 컬럼에 사용할 이름.
+        round_digits: 비율 반올림 자리수. None이면 반올림하지 않는다.
+        sort_by_ratio: True면 비율 내림차순으로 정렬한다.
 
     Returns:
         그룹값, 표본 수, 고소득 인원, 고소득 비율을 담은 DataFrame이다.
@@ -171,13 +191,23 @@ def summarize_group_ratio(df: pd.DataFrame, group_column: str) -> pd.DataFrame:
     grouped = (
         df.dropna(subset=[group_column])
         .groupby(group_column, observed=True)[TARGET_COLUMN]
-        .agg(sample_count="size", high_income_count="sum")
-        .reset_index()
+        .agg(**{count_name: "size", high_income_name: "sum"})
     )
-    grouped["high_income_rate_percent"] = (
-        grouped["high_income_count"] / grouped["sample_count"] * 100
-    ).round(2)
-    return grouped
+    ratio = grouped[high_income_name] / grouped[count_name] * 100
+    grouped[ratio_name] = ratio if round_digits is None else ratio.round(round_digits)
+
+    if sort_by_ratio:
+        grouped = grouped.sort_values(ratio_name, ascending=False)
+    return grouped.reset_index()
+
+
+def summarize_group_ratio(df: pd.DataFrame, group_column: str) -> pd.DataFrame:
+    """지정한 그룹별 표본 수와 고소득 비율을 계산한다.
+
+    Returns:
+        그룹값, 표본 수, 고소득 인원, 고소득 비율을 담은 DataFrame이다.
+    """
+    return compute_group_income_ratio(df, group_column)
 
 
 def summarize_capital_activity(df: pd.DataFrame) -> pd.DataFrame:

@@ -1,6 +1,6 @@
 """
 ==============================================================================
-작성자: SKALA 4기 데이터 분석 프로젝트 팀
+작성자: 판교 1반 3조
 작성 목적: EDA 결과를 Seaborn 정적 차트와 Plotly 인터랙티브 차트로 생성한다.
 작성일: 2026-08-05
 과제명(또는 파일명·역할): 정적 및 인터랙티브 시각화 생성 모듈
@@ -44,6 +44,7 @@ from src.config import (
     SEABORN_STYLE,
     TARGET_COLUMN,
 )
+from src.eda import compute_group_income_ratio
 
 # -----------------------------------------------------------------------------
 # 2. 공통 색상, 폰트 및 스타일
@@ -144,6 +145,10 @@ def _save(fig: plt.Figure, filename: str, out_dir: Path = IMAGE_DIR) -> Path:
 def _high_income_ratio(df: pd.DataFrame, column: str) -> pd.DataFrame:
     """범주형 컬럼별 고소득(>50K) 비율과 표본 수를 계산한다.
 
+    집계 자체는 eda.compute_group_income_ratio 를 재사용하고, 차트에서 쓰던
+    컬럼명(count / high_income / ratio)과 정렬 규칙만 인자로 지정한다.
+    차트 축 표기를 위해 반올림하지 않은 원본 비율을 그대로 사용한다.
+
     Args:
         df: 정제된 DataFrame.
         column: 그룹 기준 범주형 컬럼명.
@@ -151,13 +156,15 @@ def _high_income_ratio(df: pd.DataFrame, column: str) -> pd.DataFrame:
     Returns:
         ratio(%) 내림차순으로 정렬된 DataFrame.
     """
-    grouped = (
-        df.dropna(subset=[column])
-        .groupby(column, observed=True)[TARGET_COLUMN]
-        .agg(count="size", high_income="sum")
+    return compute_group_income_ratio(
+        df,
+        column,
+        count_name="count",
+        high_income_name="high_income",
+        ratio_name="ratio",
+        round_digits=None,
+        sort_by_ratio=True,
     )
-    grouped["ratio"] = grouped["high_income"] / grouped["count"] * 100
-    return grouped.sort_values("ratio", ascending=False).reset_index()
 
 
 # -----------------------------------------------------------------------------

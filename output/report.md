@@ -1,6 +1,6 @@
 # Adult Census Income 분석 리포트
 
-_자동 생성: 2026-08-06 11:30:25_
+_자동 생성: 2026-08-06 14:43:56_
 
 이 문서는 `python main.py` 실행 결과를 바탕으로 `src/report.py` 가 자동 생성한다. 직접 수정하면 다음 실행에서 덮어쓰인다.
 
@@ -31,11 +31,11 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 
 | 라이브러리 | 로딩 시간 (반복 측정 중앙값) | shape |
 | --- | --- | --- |
-| Pandas | 0.0192초 | (32561, 15) |
-| Polars | 0.0050초 | (32561, 15) |
+| Pandas | 0.0169초 | (32561, 15) |
+| Polars | 0.0052초 | (32561, 15) |
 
 - 행·열 수 일치 (`shape_match=True`)
-- 속도 배수(Pandas 시간 ÷ Polars 시간): 3.82 — Polars가 Pandas보다 **3.82배 빠름**
+- 속도 배수(Pandas 시간 ÷ Polars 시간): 3.22 — Polars가 Pandas보다 **3.22배 빠름**
 - 약 4MB 규모에서는 두 라이브러리의 체감 차이가 크지 않다.
 
 ### 정제 결과
@@ -265,12 +265,25 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A_full + logistic_regression | 0.8565 | 0.7405 | 0.6224 | 0.6764 | 0.7799 | 26,029 | - |  |
 | B_final + logistic_regression | 0.8542 | 0.7372 | 0.6135 | 0.6697 | 0.7795 | 26,029 | - |  |
-| **B_final + logistic_regression_balanced** | 0.8085 | 0.5680 | 0.8578 | 0.6834 | 0.7771 | 26,029 | - | 저장됨 |
+| B_final + logistic_regression_balanced | 0.8085 | 0.5680 | 0.8578 | 0.6834 | 0.7771 | 26,029 | - |  |
 | B_final + random_forest | 0.8720 | 0.7896 | 0.6390 | 0.7064 | 0.8212 | 26,029 | - |  |
 | B_final + random_forest + undersample | 0.8092 | 0.5658 | 0.8935 | 0.6929 | 0.8107 | 12,542 | O |  |
-| B_final + hist_gradient_boosting | 0.8788 | 0.7980 | 0.6652 | 0.7256 | 0.8403 | 26,029 | - |  |
+| **B_final + hist_gradient_boosting** | 0.8788 | 0.7980 | 0.6652 | 0.7256 | 0.8403 | 26,029 | - | 저장됨 |
 
-최종 저장 모델은 **B_final + logistic_regression_balanced** 이며 `adult_income_pipeline.joblib` 으로 저장했다. 활용 컨셉(1차 스크리닝, 미탐 최소화)상 Recall 을 우선했고, 전체 데이터를 쓰면서 계수 해석과 임계값 조정이 가능하다는 점을 함께 고려한 선택이다. RandomForest + 언더샘플링은 Recall 이 가장 높지만 오탐이 많고 다수 클래스 정보를 버리며, HistGradientBoosting 은 종합 성능이 가장 좋아 두 조합 모두 비교표에 남겨 둔다.
+최종 저장 모델은 **B_final + hist_gradient_boosting** 이며 `adult_income_pipeline.joblib` 으로 저장했다. 모델 비교 결과 Accuracy·F1·PR-AUC 에서 가장 우수해 범용 기본 모델로 선택했다. 다만 활용 목적에 따라 우선해야 할 지표가 달라지므로, 목적별 권장 모델은 아래 의사결정 표로 함께 제시한다.
+
+이 모델은 부스팅 계열이라 회귀계수가 없다. 변수의 방향 해석이 필요하면 로지스틱 회귀 조합의 계수를 참고한다. `A_full + LogisticRegression` 은 race·sex 를 포함해 격차 방향까지 볼 수 있고, `B_final + LogisticRegression` 은 저장 모델과 동일한 변수 구성이라 해석을 그대로 대응시킬 수 있다. 즉 예측은 HistGradientBoosting 으로 하고, 변수 방향 설명은 로지스틱 계수로 참고한다. 계수는 다른 변수를 통제했을 때의 연관 방향일 뿐 인과가 아니다.
+
+### 목적별 모델 선택 가이드
+
+| 활용 상황 | 우선 지표 | 권장 모델 | 근거(수치) |
+| --- | --- | --- | --- |
+| 범용·균형 (기본 저장) | F1, PR-AUC | HistGradientBoosting | F1 0.7256 / PR-AUC 0.8403 |
+| 실제 대상을 놓치면 안 되는 1차 선별 | Recall | RandomForest + undersample | Recall 0.8935 (Precision 0.5658로 오탐 증가 주의) |
+| 오탐 후속비용이 큼 | Precision | RandomForest | Precision 0.7896 |
+| 예측 근거 설명이 필요 | 계수 해석 | Balanced Logistic Regression | Recall 0.8578 확보 + 계수 해석 가능 |
+
+목적이 정해지면 그에 맞는 지표·모델을 선택하며, 예측은 최종 판단이 아니라 추가 검토의 보조 지표로 활용한다.
 
 ### 클래스 불균형 대응 비교
 

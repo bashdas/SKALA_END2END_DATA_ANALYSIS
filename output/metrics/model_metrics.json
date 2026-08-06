@@ -146,8 +146,8 @@
     21
   ],
   "loader_comparison": {
-    "pandas_seconds": 0.0192,
-    "polars_seconds": 0.005,
+    "pandas_seconds": 0.0169,
+    "polars_seconds": 0.0052,
     "pandas_shape": [
       32561,
       15
@@ -157,7 +157,7 @@
       15
     ],
     "shape_match": true,
-    "speedup_polars_vs_pandas": 3.82
+    "speedup_polars_vs_pandas": 3.22
   },
   "target_distribution": {
     "count": {
@@ -201,5 +201,5 @@
     "min_expected_count": 12.0463,
     "n": 32537
   },
-  "note": "최종 파이프라인 결과. 활용 컨셉(1차 스크리닝, 미탐 최소화)에 따라 Recall 을 우선해 B_final + Balanced Logistic Regression 을 저장 모델로 선정했다."
+  "note": "최종 파이프라인 결과. 종합 성능(Accuracy·F1·PR-AUC)이 가장 우수한 B_final + HistGradientBoosting 을 범용 기본 모델로 저장했으며, 목적별 권장 모델은 리포트의 의사결정 표로 제시한다."
 }

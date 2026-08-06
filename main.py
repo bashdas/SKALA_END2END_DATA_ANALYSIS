@@ -1,6 +1,6 @@
 """
 ==============================================================================
-작성자: SKALA 4기 데이터 분석 프로젝트 팀
+작성자: 판교 1반 3조
 작성 목적: Adult Census Income 분석의 전체 실행 순서와 산출물 생성을 통합 관리한다.
 작성일: 2026-08-05
 과제명(또는 파일명·역할): Adult Census Income End-to-End 분석 파이프라인 실행 진입점
@@ -199,8 +199,9 @@ def run() -> int:
     print(
         "\n  해석 참고: class_weight='balanced' 는 Recall 을 올리는 대신 Precision 을"
         " 낮추는 경향이 있습니다.\n"
-        "             활용 컨셉이 1차 스크리닝(미탐 최소화)이므로 Recall 을 우선해"
-        " Balanced LR 을 최종 모델로 선정했습니다."
+        "             기본 저장 모델은 종합 성능이 가장 좋은 조합으로 두고,\n"
+        "             어떤 지표를 우선할지는 활용 목적에 따라 리포트의"
+        " 의사결정 표에서 선택합니다."
     )
     print(
         "\n  불균형 대응 비교 시 유의사항:\n"
@@ -250,9 +251,9 @@ def run() -> int:
                 "chi_square_education_income"
             ],
             "note": (
-                "최종 파이프라인 결과. 활용 컨셉(1차 스크리닝, 미탐 최소화)에 따라"
-                " Recall 을 우선해 B_final + Balanced Logistic Regression 을"
-                " 저장 모델로 선정했다."
+                "최종 파이프라인 결과. 종합 성능(Accuracy·F1·PR-AUC)이 가장 우수한"
+                " B_final + HistGradientBoosting 을 범용 기본 모델로 저장했으며,"
+                " 목적별 권장 모델은 리포트의 의사결정 표로 제시한다."
             ),
         },
     )
@@ -269,10 +270,10 @@ def run() -> int:
     final_pipeline = trained[default_key]
     print(f"  저장 대상 : {default_key}")
     print(
-        "  (활용 컨셉인 1차 스크리닝에서는 미탐이 더 큰 비용이므로 Recall 을"
-        " 우선했습니다.\n"
-        "   Balanced LR 은 전체 데이터를 쓰면서 Recall 이 충분히 높고,\n"
-        "   계수 해석과 임계값 조정이 가능해 최종 저장 모델로 선정했습니다.)"
+        "  (모델 비교표에서 Accuracy·F1·PR-AUC 가 가장 우수한 조합을 범용 기본"
+        " 모델로 저장합니다.\n"
+        "   활용 목적에 따라 우선 지표가 달라지므로, 목적별 권장 모델은\n"
+        "   리포트의 의사결정 표로 함께 제시합니다.)"
     )
     model_path = save_pipeline(final_pipeline)
 
@@ -289,34 +290,36 @@ def run() -> int:
     if not ok:
         return 1
 
-    coef_table = get_top_coefficients(final_pipeline)
-    if coef_table is not None:
-        print(f"\n  [참고] 저장 모델({default_key}) 계수 상위/하위 10개")
+    # 저장 모델(HistGradientBoosting)은 계수가 없으므로 변수 방향은 로지스틱 회귀
+    # 조합에서 따로 확인한다. 예측은 HGB 로 하고, 설명은 아래 계수를 참고하는 구성이다.
+    #   - A_full : race·sex 를 포함해 격차 방향까지 볼 수 있다.
+    #   - B_final: 저장 모델과 같은 변수 구성이라 해석을 그대로 대응시킬 수 있다.
+    print(
+        "\n  [참고] 변수 방향 해석용 로지스틱 계수"
+        f" (저장 모델 {config.DEFAULT_MODEL} 은 계수를 제공하지 않습니다)"
+    )
+    for coef_key, coef_note in [
+        ("A_full|logistic_regression", "race·sex 포함, 격차 방향 참고"),
+        ("B_final|logistic_regression", "저장 모델과 동일한 변수 구성"),
+    ]:
+        coef_table = get_top_coefficients(trained[coef_key])
+        if coef_table is None:
+            continue
+        print(f"\n  [{coef_key}] 계수 상위/하위 10개 — {coef_note}")
         print("  " + coef_table.to_string().replace("\n", "\n  "))
-        print(
-            "  주의: 계수는 다른 변수를 통제했을 때의 연관 방향을 뜻할 뿐,"
-            " 인과관계가 아닙니다."
-        )
-
-    # 저장 모델(B_final)은 race·sex 를 제외하므로 두 변수의 계수를 볼 수 없다.
-    # 격차 검증의 마지막 근거로, 두 변수를 포함한 A_full 조합의 계수를 함께 확인한다.
-    # (다른 변수를 통제한 뒤에도 독립적인 방향이 남는지를 보기 위한 참고 출력이다.)
-    full_key = "A_full|logistic_regression"
-    full_coef_table = get_top_coefficients(trained[full_key])
-    if full_coef_table is not None:
-        print(f"\n  [참고] 격차 검증용({full_key}) 계수 상위/하위 10개")
-        print("  " + full_coef_table.to_string().replace("\n", "\n  "))
-        sensitive_coef = full_coef_table[
-            full_coef_table["feature"].str.contains("race|sex", case=False)
+        sensitive_coef = coef_table[
+            coef_table["feature"].str.contains("race|sex", case=False)
         ]
         if not sensitive_coef.empty:
             print("\n  이 중 race·sex 관련 계수:")
             print("  " + sensitive_coef.to_string(index=False).replace("\n", "\n  "))
-        print(
-            "  주의: 계수는 다른 변수를 통제했을 때의 연관 방향을 뜻할 뿐,"
-            " 인과관계가 아닙니다.\n"
-            "        상위/하위 10개에 들지 않으면 여기에 표시되지 않을 수 있습니다."
-        )
+    print(
+        "\n  주의: 예측은 HistGradientBoosting 으로 하고, 변수 방향 설명은 위 로지스틱"
+        " 계수로 참고합니다.\n"
+        "        계수는 다른 변수를 통제했을 때의 연관 방향을 뜻할 뿐, 인과관계가"
+        " 아닙니다.\n"
+        "        상위/하위 10개에 들지 않으면 여기에 표시되지 않을 수 있습니다."
+    )
 
     # -----------------------------------------------------------------------------
     # 3-14. 분석 리포트 자동 생성
@@ -349,9 +352,9 @@ def run() -> int:
     print(f"    - 분석 리포트 : {report_path}")
     print("\n  최종 저장 모델:")
     print("    Feature Set : B_final")
-    print("    Model       : Balanced Logistic Regression")
-    print("    선정 기준   : 높은 Recall과 설명 가능성의 균형")
-    print("  (RF+undersample=미탐 최소 시나리오, HGB=종합 성능 최우수 는 비교표 참고)")
+    print("    Model       : HistGradientBoosting")
+    print("    선정 기준   : 종합 성능(Accuracy·F1·PR-AUC) 최우수")
+    print("  (목적별 권장 모델은 리포트의 의사결정 표 참고)")
     return 0
 
 

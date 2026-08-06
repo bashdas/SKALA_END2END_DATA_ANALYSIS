@@ -1,6 +1,6 @@
 """
 ==============================================================================
-작성자: SKALA 4기 데이터 분석 프로젝트 팀
+작성자: 판교 1반 3조
 작성 목적: 이미 계산된 분석 결과와 산출물을 모아 report.md 문서를 자동 생성한다.
 작성일: 2026-08-06
 과제명(또는 파일명·역할): 분석 결과 마크다운 리포트 자동 생성 모듈
@@ -187,6 +187,27 @@ def _chi_square_rows(chi: Mapping[str, Any]) -> list[tuple[str, str]]:
         ("최소 기대빈도", f"{chi['min_expected_count']}"),
         ("표본 수", f"{chi['n']:,}"),
     ]
+
+
+def _find_metrics(
+    all_metrics: Sequence[Mapping[str, Any]],
+    model_name: str,
+    undersample: bool = False,
+) -> Mapping[str, Any] | None:
+    """모델 이름과 언더샘플링 여부로 지표 딕셔너리를 찾는다.
+
+    라벨 문자열을 파싱하지 않고 metrics 안의 키로 찾으므로, 라벨 표기가 바뀌어도
+    영향을 받지 않는다.
+
+    Returns:
+        조건에 맞는 첫 지표 딕셔너리. 없으면 None.
+    """
+    for metrics in all_metrics:
+        if metrics.get("model") == model_name and bool(
+            metrics.get("undersample", False)
+        ) == undersample:
+            return metrics
+    return None
 
 
 def _chart_title(filename: str) -> str:
@@ -531,17 +552,7 @@ def build_statistics_section(stats_summary: Mapping[str, Any]) -> str:
         marital_chi_block = (
             f"### 카이제곱 검정: {marital_chi['category_column']} × "
             f"{marital_chi['target_column']}\n\n"
-            + _md_table(
-                ["항목", "값"],
-                [
-                    ("카이제곱 통계량", f"{marital_chi['chi2_statistic']}"),
-                    ("자유도", f"{marital_chi['degrees_of_freedom']}"),
-                    ("p-value", _format_p_value(float(marital_chi["p_value"]))),
-                    ("Cramér's V", f"{marital_chi['cramers_v']} ({marital_v_label})"),
-                    ("최소 기대빈도", f"{marital_chi['min_expected_count']}"),
-                    ("표본 수", f"{marital_chi['n']:,}"),
-                ],
-            )
+            + _md_table(["항목", "값"], _chi_square_rows(marital_chi))
             + "\n\n"
             f"**해석**: 유의수준 {marital_chi['alpha']}에서 "
             f"{marital_chi['category_column']}과 {marital_chi['target_column']}은 "
@@ -628,17 +639,7 @@ def build_statistics_section(stats_summary: Mapping[str, Any]) -> str:
         f"{ttest['cohens_d']}로 효과 크기는 {d_label} 수준이다. "
         "표본이 크면 작은 차이도 유의해질 수 있으므로 p-value와 효과 크기를 함께 본다.\n\n"
         f"### 카이제곱 검정: {chi['category_column']} × {chi['target_column']}\n\n"
-        + _md_table(
-            ["항목", "값"],
-            [
-                ("카이제곱 통계량", f"{chi['chi2_statistic']}"),
-                ("자유도", f"{chi['degrees_of_freedom']}"),
-                ("p-value", _format_p_value(float(chi["p_value"]))),
-                ("Cramér's V", f"{chi['cramers_v']} ({v_label})"),
-                ("최소 기대빈도", f"{chi['min_expected_count']}"),
-                ("표본 수", f"{chi['n']:,}"),
-            ],
-        )
+        + _md_table(["항목", "값"], _chi_square_rows(chi))
         + "\n\n"
         f"**해석**: 유의수준 {chi['alpha']}에서 {chi['category_column']}과 "
         f"{chi['target_column']}은 {chi_verdict}. Cramér's V는 {chi['cramers_v']}로 "
@@ -737,6 +738,64 @@ def build_model_section(
     else:
         undersample_note = ""
 
+    # 활용 목적별 권장 모델. 상황·지표·모델 매핑은 고정 서술이고,
+    # 근거 수치는 all_metrics 에서 실제 값을 읽어 채운다.
+    guide_specs = [
+        (
+            "범용·균형 (기본 저장)",
+            "F1, PR-AUC",
+            "HistGradientBoosting",
+            "hist_gradient_boosting",
+            False,
+            lambda m: f"F1 {m['f1']:.4f} / PR-AUC {m['pr_auc']:.4f}",
+        ),
+        (
+            "실제 대상을 놓치면 안 되는 1차 선별",
+            "Recall",
+            "RandomForest + undersample",
+            "random_forest",
+            True,
+            lambda m: f"Recall {m['recall']:.4f} (Precision {m['precision']:.4f}로 오탐 증가 주의)",
+        ),
+        (
+            "오탐 후속비용이 큼",
+            "Precision",
+            "RandomForest",
+            "random_forest",
+            False,
+            lambda m: f"Precision {m['precision']:.4f}",
+        ),
+        (
+            "예측 근거 설명이 필요",
+            "계수 해석",
+            "Balanced Logistic Regression",
+            "logistic_regression_balanced",
+            False,
+            lambda m: f"Recall {m['recall']:.4f} 확보 + 계수 해석 가능",
+        ),
+    ]
+
+    guide_rows = []
+    for situation, metric_name, model_label, model_key, undersample, describe in (
+        guide_specs
+    ):
+        metrics = _find_metrics(all_metrics, model_key, undersample)
+        if metrics is None:
+            continue
+        guide_rows.append((situation, metric_name, model_label, describe(metrics)))
+
+    guide_block = ""
+    if guide_rows:
+        guide_block = (
+            "\n\n### 목적별 모델 선택 가이드\n\n"
+            + _md_table(
+                ["활용 상황", "우선 지표", "권장 모델", "근거(수치)"], guide_rows
+            )
+            + "\n\n"
+            "목적이 정해지면 그에 맞는 지표·모델을 선택하며, 예측은 최종 판단이 아니라 "
+            "추가 검토의 보조 지표로 활용한다."
+        )
+
     chart_block = ""
     charts = list(model_charts)
     if charts:
@@ -748,11 +807,16 @@ def build_model_section(
         + table
         + "\n\n"
         f"최종 저장 모델은 **{default_label}** 이며 `{MODEL_PATH.name}` 으로 저장했다. "
-        "활용 컨셉(1차 스크리닝, 미탐 최소화)상 Recall 을 우선했고, 전체 데이터를 "
-        "쓰면서 계수 해석과 임계값 조정이 가능하다는 점을 함께 고려한 선택이다. "
-        "RandomForest + 언더샘플링은 Recall 이 가장 높지만 오탐이 많고 다수 클래스 "
-        "정보를 버리며, HistGradientBoosting 은 종합 성능이 가장 좋아 두 조합 모두 "
-        "비교표에 남겨 둔다."
+        "모델 비교 결과 Accuracy·F1·PR-AUC 에서 가장 우수해 범용 기본 모델로 선택했다. "
+        "다만 활용 목적에 따라 우선해야 할 지표가 달라지므로, 목적별 권장 모델은 "
+        "아래 의사결정 표로 함께 제시한다.\n\n"
+        "이 모델은 부스팅 계열이라 회귀계수가 없다. 변수의 방향 해석이 필요하면 "
+        "로지스틱 회귀 조합의 계수를 참고한다. `A_full + LogisticRegression` 은 "
+        "race·sex 를 포함해 격차 방향까지 볼 수 있고, `B_final + LogisticRegression` 은 "
+        "저장 모델과 동일한 변수 구성이라 해석을 그대로 대응시킬 수 있다. "
+        "즉 예측은 HistGradientBoosting 으로 하고, 변수 방향 설명은 로지스틱 계수로 "
+        "참고한다. 계수는 다른 변수를 통제했을 때의 연관 방향일 뿐 인과가 아니다."
+        + guide_block
         + undersample_note
         + chart_block
     )

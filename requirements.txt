@@ -1,4 +1,4 @@
-# End-to-End Adult Census Income Project - 1차 구현
+# End-to-End Adult Census Income Project
 pandas>=2.2
 polars>=1.0
 numpy>=1.26

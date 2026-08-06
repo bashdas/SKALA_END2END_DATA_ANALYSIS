@@ -10,10 +10,11 @@
 2. 원본 데이터가 없을 때 지정 경로로 내려받는다.
 3. Pandas로 원본 데이터를 읽는다.
 4. Polars로 원본 데이터를 읽고 파서 차이를 보정한다.
-5. 두 로더의 시간과 데이터 형태를 비교한다.
+5. 두 로더의 로딩 시간(반복 측정 중앙값)과 데이터 형태를 비교한다.
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-06: 로딩 시간을 5회 반복 측정의 중앙값으로 비교하도록 변경함.
 ==============================================================================
 """
 
@@ -25,7 +26,10 @@ from __future__ import annotations
 import logging
 import time
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
+from statistics import median  # 표준 라이브러리이며 src/statistics.py 와는 다른 모듈이다.
+from typing import Any
 
 import pandas as pd
 import polars as pl
@@ -33,6 +37,12 @@ import polars as pl
 from src.config import DATA_URL, RAW_COLUMNS, RAW_DATA_PATH
 
 logger = logging.getLogger(__name__)
+
+# 로딩 시간 측정 반복 횟수.
+# 첫 실행에는 파일 캐시 적재와 파서 초기화 비용이 섞여 들어가고, 단일 측정은
+# 순간적인 시스템 부하에 그대로 흔들린다. 여러 번 재서 중앙값을 쓰면 이런 일회성
+# 영향을 줄일 수 있다. 5회는 실행 시간을 크게 늘리지 않으면서 중앙값을 얻을 수 있는 값이다.
+LOADER_BENCHMARK_REPEAT: int = 5
 
 
 # -----------------------------------------------------------------------------
@@ -129,22 +139,44 @@ def load_with_polars(path: Path = RAW_DATA_PATH) -> pl.DataFrame:
 # -----------------------------------------------------------------------------
 # 5. 로더 성능 및 결과 비교
 # -----------------------------------------------------------------------------
+def measure_load_seconds(
+    loader: Callable[[Path], Any],
+    path: Path,
+    repeat: int = LOADER_BENCHMARK_REPEAT,
+) -> tuple[float, Any]:
+    """로더를 여러 번 실행해 소요 시간의 중앙값과 마지막 결과를 돌려준다.
+
+    Args:
+        loader: 경로 하나를 받아 DataFrame 을 반환하는 로딩 함수.
+        path: 원본 데이터 경로.
+        repeat: 측정 반복 횟수.
+
+    Returns:
+        (소요 시간 중앙값(초), 마지막 실행이 반환한 DataFrame)
+    """
+    durations: list[float] = []
+    frame: Any = None
+    for _ in range(repeat):
+        start = time.perf_counter()
+        frame = loader(path)
+        durations.append(time.perf_counter() - start)
+    return median(durations), frame
+
+
 def compare_loaders(path: Path = RAW_DATA_PATH) -> dict[str, object]:
     """Pandas 와 Polars 의 로딩 시간·shape 를 비교하고 결과를 출력한다.
+
+    각 로더를 LOADER_BENCHMARK_REPEAT 회 실행한 뒤 중앙값으로 비교한다.
+    비교 범위는 파일 로딩까지이며, 로딩 이후 연산 성능은 다루지 않는다.
 
     Args:
         path: 원본 데이터 경로.
 
     Returns:
-        로더별 소요 시간, shape, shape 일치 여부, 상대 속도를 담은 딕셔너리이다.
+        로더별 소요 시간(중앙값), shape, shape 일치 여부, 상대 속도를 담은 딕셔너리이다.
     """
-    start = time.perf_counter()
-    pdf = load_with_pandas(path)
-    pandas_sec = time.perf_counter() - start
-
-    start = time.perf_counter()
-    pldf = load_with_polars(path)
-    polars_sec = time.perf_counter() - start
+    pandas_sec, pdf = measure_load_seconds(load_with_pandas, path)
+    polars_sec, pldf = measure_load_seconds(load_with_polars, path)
 
     same_shape = pdf.shape == pldf.shape
 
@@ -159,6 +191,7 @@ def compare_loaders(path: Path = RAW_DATA_PATH) -> dict[str, object]:
         else None,
     }
 
+    print(f"  측정 방식 : 각 로더 {LOADER_BENCHMARK_REPEAT}회 실행 후 중앙값")
     print(f"  Pandas  : {pandas_sec:.4f}초, shape={pdf.shape}")
     print(f"  Polars  : {polars_sec:.4f}초, shape={pldf.shape}")
     print(f"  행·열 수 일치 여부 : {'일치' if same_shape else '불일치'}")

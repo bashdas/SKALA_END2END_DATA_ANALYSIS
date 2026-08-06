@@ -18,3 +18,5 @@ age_group,category,0,0.0,6
 work_hours_group,category,0,0.0,5
 has_capital_gain,int8,0,0.0,2
 has_capital_loss,int8,0,0.0,2
+net_capital,int64,0,0.0,210
+marital_group,str,0,0.0,3

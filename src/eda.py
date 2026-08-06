@@ -9,11 +9,13 @@
 1. EDA에 필요한 의존성과 저장 경로를 불러온다.
 2. 데이터 구조와 품질을 점검한다.
 3. 수치형·범주형 변수와 타깃 분포를 요약한다.
-4. 근로시간 구간과 자본활동의 고소득 비율을 계산한다.
+4. 근로시간 구간, 자본활동, 혼인상태, 성별·인종 그룹의 고소득 비율을 계산한다.
 5. 전체 EDA를 실행하고 핵심 결과를 반환한다.
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-06: marital_group 그룹별 고소득 비율 요약을 추가함.
+- 2026-08-06: 성별·인종별 고소득 비율 요약(소득 격차 검증)을 추가함.
 ==============================================================================
 """
 
@@ -30,6 +32,9 @@ import pandas as pd
 from src.config import (
     CAPITAL_ACTIVITY_CSV_PATH,
     DATA_QUALITY_CSV_PATH,
+    MARITAL_GROUP_SUMMARY_CSV_PATH,
+    RACE_INCOME_SUMMARY_CSV_PATH,
+    SEX_INCOME_SUMMARY_CSV_PATH,
     TARGET_COLUMN,
     WORK_HOURS_SUMMARY_CSV_PATH,
 )
@@ -241,6 +246,30 @@ def run_eda(df: pd.DataFrame) -> dict[str, object]:
         "집단 차이를 더 직관적으로 확인할 수 있습니다."
     )
 
+    # 모델에서 marital_status 를 marital_group 으로 축약해도 되는지 판단하려면,
+    # 축약된 3개 범주만으로도 고소득 비율이 뚜렷하게 갈리는지 먼저 확인해야 한다.
+    print("\n--- 8) 혼인상태 그룹별 고소득 비율 ---")
+    marital_summary = summarize_group_ratio(df, "marital_group")
+    print(marital_summary.to_string(index=False))
+    marital_path = save_table(marital_summary, MARITAL_GROUP_SUMMARY_CSV_PATH)
+
+    # 민감 변수를 모델에서 다루는 방식을 정하기 전에, 격차가 실제로 존재하는지부터
+    # 같은 방식으로 확인한다. 여기서는 집단별 비율 차이를 보여줄 뿐이며,
+    # 그 차이가 어디에서 비롯되었는지는 이 표만으로 알 수 없다.
+    print("\n--- 9) 성별 고소득 비율 ---")
+    sex_summary = summarize_group_ratio(df, "sex")
+    print(sex_summary.to_string(index=False))
+    sex_path = save_table(sex_summary, SEX_INCOME_SUMMARY_CSV_PATH)
+
+    print("\n--- 10) 인종별 고소득 비율 ---")
+    race_summary = summarize_group_ratio(df, "race")
+    print(race_summary.to_string(index=False))
+    race_path = save_table(race_summary, RACE_INCOME_SUMMARY_CSV_PATH)
+    print(
+        "  해석: 집단 간 비율 차이는 연관을 보여줄 뿐이며, 원인을 설명하지 않습니다. "
+        "표본 수가 적은 집단은 비율이 크게 흔들릴 수 있으므로 함께 확인합니다."
+    )
+
     logger.info("EDA 완료")
     return {
         "shape": tuple(df.shape),
@@ -249,9 +278,15 @@ def run_eda(df: pd.DataFrame) -> dict[str, object]:
         "target_distribution": target_table.to_dict(),
         "work_hours_group_summary": work_hours_summary.to_dict(orient="records"),
         "capital_activity_summary": capital_summary.to_dict(orient="records"),
+        "marital_group_summary": marital_summary.to_dict(orient="records"),
+        "sex_income_summary": sex_summary.to_dict(orient="records"),
+        "race_income_summary": race_summary.to_dict(orient="records"),
         "saved_tables": [
             str(quality_path),
             str(work_hours_path),
             str(capital_path),
+            str(marital_path),
+            str(sex_path),
+            str(race_path),
         ],
     }

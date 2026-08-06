@@ -14,6 +14,11 @@
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-06: 기준 Feature Set에서 한 항목씩만 바꾸는 파생변수 실험 구성을 도입함.
+- 2026-08-06: marital_group 단독 효과 측정용 Feature Set과 요약표 경로를 추가함.
+- 2026-08-06: 실험 종료 후 Feature Set을 A_full / B_final 두 개로 확정하고,
+              최종 저장 모델을 B_final + Balanced Logistic Regression 으로 선정함.
+- 2026-08-06: 민감 변수 격차 검증용 요약표 경로를 추가함.
 ==============================================================================
 """
 
@@ -50,6 +55,10 @@ DESCRIPTIVE_CSV_PATH: Path = METRICS_DIR / "descriptive_statistics.csv"
 CORRELATION_CSV_PATH: Path = METRICS_DIR / "correlation_matrix.csv"
 WORK_HOURS_SUMMARY_CSV_PATH: Path = METRICS_DIR / "work_hours_group_summary.csv"
 CAPITAL_ACTIVITY_CSV_PATH: Path = METRICS_DIR / "capital_activity_summary.csv"
+MARITAL_GROUP_SUMMARY_CSV_PATH: Path = METRICS_DIR / "marital_group_summary.csv"
+# 민감 변수(sex, race)의 소득 격차를 데이터로 확인하기 위한 요약표 경로이다.
+SEX_INCOME_SUMMARY_CSV_PATH: Path = METRICS_DIR / "sex_income_summary.csv"
+RACE_INCOME_SUMMARY_CSV_PATH: Path = METRICS_DIR / "race_income_summary.csv"
 CONFUSION_MATRICES_CSV_PATH: Path = METRICS_DIR / "confusion_matrices.csv"
 TEST_PREDICTIONS_CSV_PATH: Path = METRICS_DIR / "test_predictions.csv"
 MODEL_PATH: Path = MODEL_DIR / "adult_income_pipeline.joblib"
@@ -130,36 +139,48 @@ CATEGORICAL_FEATURES_FULL: list[str] = [
     "native_country",
 ]
 
-# Feature Set A: 전체 기본 변수 (education 만 제외)
+# [marital 변수 표현이 두 Feature Set에서 다른 것은 의도된 설계다]
+#   - A_full : 격차 설명용이라 원본 marital_status 를 그대로 유지한다.
+#              7개 범주별 차이를 있는 그대로 제시해야 하므로 축약하지 않는다.
+#   - B_final: 실무 활용용이라 marital_group 으로 축약한다.
+#              해석이 단순해지고 One-Hot 차원이 줄며, 성능 손실은 거의 없음을 실험으로 확인했다.
+
+# Feature Set A_full: 전체 기본 변수 (education 만 제외)
+# race·sex·fnlwgt 와 원본 marital_status 를 포함한 기준선으로, 집단 간 격차 설명에 사용한다.
 FEATURE_SET_A: dict[str, list[str]] = {
     "numeric": NUMERIC_FEATURES_FULL,
     "categorical": CATEGORICAL_FEATURES_FULL,
 }
 
-# Feature Set B: 민감 변수(race, sex)와 조사 가중치(fnlwgt) 제외 -> 기본 모델
-FEATURE_SET_B: dict[str, list[str]] = {
+# Feature Set B_final: 최종 활용 구성.
+# A에서 민감 변수(race, sex)와 조사 가중치(fnlwgt)를 제외하고,
+# 원본 marital_status 대신 3범주로 축약한 marital_group 을 사용한다.
+# 자본 변수는 원본 capital_gain·capital_loss 를 그대로 쓴다.
+# net_capital 과 has_capital_gain / has_capital_loss 는 EDA·상관 분석의 근거로만 남기고
+# 모델에는 투입하지 않는다. (실험에서 성능 이득이 확인되지 않았다.)
+FEATURE_SET_B_FINAL: dict[str, list[str]] = {
     "numeric": [c for c in NUMERIC_FEATURES_FULL if c != "fnlwgt"],
     "categorical": [
-        c for c in CATEGORICAL_FEATURES_FULL if c not in {"race", "sex"}
-    ],
-}
-
-# Feature Set C: B에 자본이득·손실 발생 여부만 추가한 비교용 파생변수 모델
-FEATURE_SET_C: dict[str, list[str]] = {
-    "numeric": FEATURE_SET_B["numeric"] + ["has_capital_gain", "has_capital_loss"],
-    "categorical": FEATURE_SET_B["categorical"],
+        c
+        for c in CATEGORICAL_FEATURES_FULL
+        if c not in {"race", "sex", "marital_status"}
+    ]
+    + ["marital_group"],
 }
 
 FEATURE_SETS: dict[str, dict[str, list[str]]] = {
     "A_full": FEATURE_SET_A,
-    "B_no_sensitive": FEATURE_SET_B,
-    "C_engineered": FEATURE_SET_C,
+    "B_final": FEATURE_SET_B_FINAL,
 }
 
-# 1차 구현에서 joblib 으로 저장할 기본 조합.
-# (성능 기준 자동 선택은 특정 지표를 미리 고정하는 셈이므로 2차로 미룬다.)
-DEFAULT_FEATURE_SET: str = "B_no_sensitive"
-DEFAULT_MODEL: str = "logistic_regression"
+# [최종 저장 모델 선정 근거]
+# 활용 컨셉(1차 스크리닝, 미탐 최소화)상 Recall 을 우선한다.
+# RF+undersample 이 Recall·F2 는 최고였으나 오탐이 많고 다수 클래스 정보를 버려
+# 최종 저장 모델로는 공격적이다. Balanced LR 은 전체 데이터를 쓰면서 Recall 이
+# 충분히 높고(0.857) 계수 해석·임계값 조정이 가능해 최종 저장 모델로 선정한다.
+# HGB 는 종합 성능 최우수 모델로 비교표에 남긴다.
+DEFAULT_FEATURE_SET: str = "B_final"
+DEFAULT_MODEL: str = "logistic_regression_balanced"
 
 # 시각화 공통 설정
 FIG_DPI: int = 120

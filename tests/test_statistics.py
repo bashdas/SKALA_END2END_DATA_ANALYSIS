@@ -12,6 +12,7 @@
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-06: 민감 변수 검증에 쓰는 이진 범주 카이제곱 케이스를 추가함.
 ==============================================================================
 """
 
@@ -54,4 +55,20 @@ def test_chi_square_returns_cramers_v() -> None:
     )
     result = chi_square_independence(df)
     assert "cramers_v" in result
+    assert 0.0 <= float(result["cramers_v"]) <= 1.0
+
+
+def test_chi_square_accepts_binary_category_column() -> None:
+    """민감 변수 검증에 쓰는 이진 범주 컬럼도 같은 방식으로 처리되는지 검증한다."""
+    df = pd.DataFrame(
+        {
+            "sex": ["Male", "Male", "Male", "Male", "Female", "Female", "Female", "Female"],
+            "income": [1, 1, 1, 0, 0, 0, 0, 1],
+        }
+    )
+    result = chi_square_independence(df, category_column="sex")
+
+    # 2 x 2 분할표이므로 자유도는 1이고, 반환 키 구조는 education 검정과 같아야 한다.
+    assert result["category_column"] == "sex"
+    assert result["degrees_of_freedom"] == 1
     assert 0.0 <= float(result["cramers_v"]) <= 1.0

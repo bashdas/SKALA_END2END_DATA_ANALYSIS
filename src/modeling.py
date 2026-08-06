@@ -11,13 +11,15 @@
 3. 학습·테스트 데이터를 분리하고 모델 조합을 학습한다.
 4. 분류 성능과 혼동행렬을 계산한다.
 5. 모델별 평가 지표를 JSON과 CSV로 저장한다.
-6. 대표 Pipeline을 저장하고 재로딩 결과를 검증한다.
+6. 최종 Pipeline을 저장하고 재로딩 결과를 검증한다.
 7. 선형 모델의 계수를 참고용으로 추출한다.
 8. 혼동행렬과 테스트 예측 상세 결과를 별도 저장한다.
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
-- 2026-08-06: 타켓 컬럼 불균명 파악 후 랜덤 언더샘플링 적용 기능을 추가함. 
+- 2026-08-06: 타켓 컬럼 불균명 파악 후 랜덤 언더샘플링 적용 기능을 추가함.
+- 2026-08-06: HistGradientBoosting 모델과 dense 입력 전처리 분기를 추가함.
+- 2026-08-06: 제출본 정리. 저장 Pipeline 관련 표현을 '최종'으로 통일함.
 ==============================================================================
 """
 
@@ -34,7 +36,7 @@ from typing import Any
 import joblib
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
@@ -69,12 +71,18 @@ from src.preprocessing import undersample_majority
 
 logger = logging.getLogger(__name__)
 
+# HistGradientBoostingClassifier 는 sparse 입력을 받지 못한다.
+# One-Hot 결과는 기본적으로 sparse 이므로, 이 모델에만 dense 출력 전처리기를 붙인다.
+DENSE_INPUT_MODELS: frozenset[str] = frozenset({"hist_gradient_boosting"})
+
 
 # -----------------------------------------------------------------------------
 # 2. 전처리기 및 분류 모델 생성
 # -----------------------------------------------------------------------------
 def build_preprocessor(
-    numeric_features: list[str], categorical_features: list[str]
+    numeric_features: list[str],
+    categorical_features: list[str],
+    dense_output: bool = False,
 ) -> ColumnTransformer:
     """수치형 / 범주형 전처리를 묶은 ColumnTransformer 를 만든다.
 
@@ -84,6 +92,8 @@ def build_preprocessor(
     Args:
         numeric_features: 수치형 컬럼 목록.
         categorical_features: 범주형 컬럼 목록.
+        dense_output: True 면 결과를 항상 밀집 배열로 반환한다.
+            sparse 입력을 지원하지 않는 모델(HistGradientBoosting)에만 사용한다.
 
     Returns:
         설정된 ColumnTransformer.
@@ -108,6 +118,9 @@ def build_preprocessor(
             ("cat", categorical_pipeline, categorical_features),
         ],
         remainder="drop",
+        # sparse_threshold=0.0 이면 결과를 항상 밀집 배열로 반환한다.
+        # 기본값(0.3)은 One-Hot 비중이 높을 때 sparse 를 그대로 유지한다.
+        sparse_threshold=0.0 if dense_output else 0.3,
     )
 
 
@@ -116,7 +129,7 @@ def build_model(name: str) -> Any:
 
     Args:
         name: 'logistic_regression' | 'logistic_regression_balanced'
-              | 'random_forest'
+              | 'random_forest' | 'hist_gradient_boosting'
 
     Returns:
         sklearn 분류기 객체.
@@ -137,16 +150,29 @@ def build_model(name: str) -> Any:
             random_state=RANDOM_STATE,
             n_jobs=-1,
         )
+    # 부스팅 계열 비교용. 기본 하이퍼파라미터를 그대로 써서 튜닝 없이 계열 차이만 본다.
+    if name == "hist_gradient_boosting":
+        return HistGradientBoostingClassifier(random_state=RANDOM_STATE)
     raise ValueError(f"지원하지 않는 모델 이름입니다: {name}")
 
 
 def build_pipeline(
     numeric_features: list[str], categorical_features: list[str], model_name: str
 ) -> Pipeline:
-    """전처리기와 모델을 하나로 묶은 Pipeline 을 만든다."""
+    """전처리기와 모델을 하나로 묶은 Pipeline 을 만든다.
+
+    sparse 입력을 지원하지 않는 모델에는 dense 출력 전처리기를 연결한다.
+    """
     return Pipeline(
         steps=[
-            ("preprocessor", build_preprocessor(numeric_features, categorical_features)),
+            (
+                "preprocessor",
+                build_preprocessor(
+                    numeric_features,
+                    categorical_features,
+                    dense_output=model_name in DENSE_INPUT_MODELS,
+                ),
+            ),
             ("model", build_model(model_name)),
         ]
     )
@@ -481,7 +507,7 @@ def save_test_predictions(
     y_test: pd.Series,
     path: Path = TEST_PREDICTIONS_CSV_PATH,
 ) -> Path:
-    """대표 모델의 테스트 예측값, 확률, 정오답을 행 단위 CSV로 저장한다.
+    """최종 모델의 테스트 예측값, 확률, 정오답을 행 단위 CSV로 저장한다.
 
     오분류 사례와 임계값 변화 영향을 후속 분석할 수 있도록 원본 인덱스를 함께 남긴다.
 

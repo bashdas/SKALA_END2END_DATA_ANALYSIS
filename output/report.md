@@ -1,6 +1,6 @@
 # Adult Census Income 분석 리포트
 
-_자동 생성: 2026-08-05 20:13:35_
+_자동 생성: 2026-08-06 11:30:25_
 
 이 문서는 `python main.py` 실행 결과를 바탕으로 `src/report.py` 가 자동 생성한다. 직접 수정하면 다음 실행에서 덮어쓰인다.
 
@@ -10,7 +10,7 @@ _자동 생성: 2026-08-05 20:13:35_
 
 UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는 이진 분류 문제를 분석했다.
 
-- 정제 후 데이터 규모: **32,537행 × 19열**
+- 정제 후 데이터 규모: **32,537행 × 21열**
 - 고소득(>50K) 비율: **24.09%**
 - 학습/테스트 분할: test_size=0.2, random_state=42 (stratify 적용)
 
@@ -29,13 +29,13 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 
 ### Pandas / Polars 로딩 비교
 
-| 라이브러리 | 로딩 시간 | shape |
+| 라이브러리 | 로딩 시간 (반복 측정 중앙값) | shape |
 | --- | --- | --- |
-| Pandas | 0.0499초 | (32561, 15) |
-| Polars | 0.0716초 | (32561, 15) |
+| Pandas | 0.0192초 | (32561, 15) |
+| Polars | 0.0050초 | (32561, 15) |
 
 - 행·열 수 일치 (`shape_match=True`)
-- 속도 배수(Pandas 시간 ÷ Polars 시간): 0.7 — 이번 실행에서는 Polars가 오히려 느림 (배수 0.7)
+- 속도 배수(Pandas 시간 ÷ Polars 시간): 3.82 — Polars가 Pandas보다 **3.82배 빠름**
 - 약 4MB 규모에서는 두 라이브러리의 체감 차이가 크지 않다.
 
 ### 정제 결과
@@ -48,7 +48,7 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 4. 중복 행 제거
 5. `income`을 0/1 이진값으로 인코딩
 
-정제 후 데이터는 **32,537행 × 19열**이다.
+정제 후 데이터는 **32,537행 × 21열**이다.
 
 ### 결측치 현황
 
@@ -82,6 +82,35 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 | >50K | 7,839 | 21.39% | 9.86% |
 
 자본이득·자본손실 금액은 0이 대부분이고 일부 값만 매우 큰 치우친 분포이므로, 금액 평균 대신 0 초과 여부의 비율로 비교했다.
+
+### 혼인상태 그룹별 고소득 비율
+
+| 혼인상태 그룹 | 표본 수 | 고소득 인원 | 고소득 비율 |
+| --- | --- | --- | --- |
+| married | 15,411 | 6,734 | 43.70% |
+| never_married | 10,667 | 491 | 4.60% |
+| previously_married | 6,459 | 614 | 9.51% |
+
+원본 marital_status 7개 범주를 결혼·이혼사별·미혼 3개로 축약한 결과다. 축약 후에도 그룹 간 고소득 비율 차이가 뚜렷하면, 모델에서 원본 대신 marital_group 을 써도 정보 손실이 크지 않다고 볼 근거가 된다.
+
+### 성별·인종별 고소득 비율
+
+민감 변수를 모델에서 어떻게 다룰지 정하기 전에, 소득 격차가 성별·인종과 실제로 연관되는지를 데이터로 먼저 확인한다.
+
+| 성별 | 표본 수 | 고소득 인원 | 고소득 비율 |
+| --- | --- | --- | --- |
+| Female | 10,762 | 1,179 | 10.96% |
+| Male | 21,775 | 6,660 | 30.59% |
+
+| 인종 | 표본 수 | 고소득 인원 | 고소득 비율 |
+| --- | --- | --- | --- |
+| Amer-Indian-Eskimo | 311 | 36 | 11.58% |
+| Asian-Pac-Islander | 1,038 | 276 | 26.59% |
+| Black | 3,122 | 387 | 12.40% |
+| Other | 271 | 25 | 9.23% |
+| White | 27,795 | 7,115 | 25.60% |
+
+집단 간 비율 차이는 연관을 보여줄 뿐 원인을 설명하지 않는다. 표본 수가 적은 집단은 비율이 크게 흔들릴 수 있으므로 표본 수와 함께 읽는다.
 
 ### 정적 차트 (Seaborn)
 
@@ -135,6 +164,7 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 | income | 0.24 | 0.43 | 0.00 | 0.00 | 1.00 |
 | has_capital_gain | 0.08 | 0.28 | 0.00 | 0.00 | 1.00 |
 | has_capital_loss | 0.05 | 0.21 | 0.00 | 0.00 | 1.00 |
+| net_capital | 991.08 | 7,411.67 | -4,356.00 | 0.00 | 99,999.00 |
 
 ### income과의 상관계수 (절댓값 큰 순)
 
@@ -145,6 +175,7 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 | age | +0.2340 |
 | hours_per_week | +0.2297 |
 | capital_gain | +0.2233 |
+| net_capital | +0.2144 |
 | capital_loss | +0.1505 |
 | has_capital_loss | +0.1387 |
 | fnlwgt | -0.0095 |
@@ -177,6 +208,51 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 
 **해석**: 유의수준 0.05에서 education과 income은 유의한 연관이 있다. Cramér's V는 0.3689로 연관 강도는 중간 수준이다. 큰 표본에서는 p-value가 매우 작아지므로 연관의 크기는 Cramér's V로 판단한다.
 
+### 카이제곱 검정: marital_group × income
+
+| 항목 | 값 |
+| --- | --- |
+| 카이제곱 통계량 | 6205.3864 |
+| 자유도 | 2 |
+| p-value | < 1e-300 |
+| Cramér's V | 0.4367 (중간) |
+| 최소 기대빈도 | 1556.1392 |
+| 표본 수 | 32,537 |
+
+**해석**: 유의수준 0.05에서 marital_group과 income은 유의한 연관이 있다. Cramér's V는 0.4367로 연관 강도는 중간 수준이며, 이는 3개 범주로 축약한 뒤에도 소득과의 연관이 남아 있음을 뜻한다. 모델에서 원본 marital_status 대신 marital_group 을 쓰는 선택의 근거로 사용한다.
+
+### 소득 격차 검증: sex / race × income
+
+소득 격차가 성별·인종과 실제로 연관되는지 검정한다. 공정성을 이유로 변수를 먼저 제외하는 대신, 격차의 존재 여부를 같은 검정 방식으로 확인한 뒤 그 결과를 근거로 삼는다.
+
+**성별 — sex × income**
+
+| 항목 | 값 |
+| --- | --- |
+| 카이제곱 통계량 | 1516.5397 |
+| 자유도 | 1 |
+| p-value | < 1e-300 |
+| Cramér's V | 0.2159 (약함) |
+| 최소 기대빈도 | 2592.8425 |
+| 표본 수 | 32,537 |
+
+**해석**: 유의수준 0.05에서 sex과 income은 유의한 연관이 있다. Cramér's V는 0.2159로 연관 강도는 약함 수준이다.
+
+**인종 — race × income**
+
+| 항목 | 값 |
+| --- | --- |
+| 카이제곱 통계량 | 330.9434 |
+| 자유도 | 4 |
+| p-value | 2.28e-70 |
+| Cramér's V | 0.1009 (약함) |
+| 최소 기대빈도 | 65.2909 |
+| 표본 수 | 32,537 |
+
+**해석**: 유의수준 0.05에서 race과 income은 유의한 연관이 있다. Cramér's V는 0.1009로 연관 강도는 약함 수준이다.
+
+이 검정은 연관의 유무와 크기만 알려준다. 격차가 왜 생겼는지, 다른 변수(학력·직업·근로시간 등)를 통제해도 남는지는 이 결과만으로 판단할 수 없다.
+
 > 통계 결과는 변수 사이의 연관성만 보여주며, 한 변수가 다른 변수의 원인이라는 뜻은 아니다.
 
 ---
@@ -188,14 +264,13 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 | 조합 | Accuracy | Precision | Recall | F1 | PR-AUC | 학습 표본 | 언더샘플링 | 비고 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A_full + logistic_regression | 0.8565 | 0.7405 | 0.6224 | 0.6764 | 0.7799 | 26,029 | - |  |
-| **B_no_sensitive + logistic_regression** | 0.8546 | 0.7374 | 0.6161 | 0.6713 | 0.7799 | 26,029 | - | 저장됨 |
-| B_no_sensitive + logistic_regression_balanced | 0.8087 | 0.5683 | 0.8571 | 0.6834 | 0.7775 | 26,029 | - |  |
-| B_no_sensitive + logistic_regression + undersample | 0.8027 | 0.5582 | 0.8680 | 0.6795 | 0.7729 | 12,542 | O |  |
-| B_no_sensitive + random_forest | 0.8723 | 0.7918 | 0.6378 | 0.7065 | 0.8235 | 26,029 | - |  |
-| B_no_sensitive + random_forest + undersample | 0.8082 | 0.5645 | 0.8929 | 0.6917 | 0.8113 | 12,542 | O |  |
-| C_engineered + logistic_regression | 0.8580 | 0.7454 | 0.6237 | 0.6792 | 0.7886 | 26,029 | - |  |
+| B_final + logistic_regression | 0.8542 | 0.7372 | 0.6135 | 0.6697 | 0.7795 | 26,029 | - |  |
+| **B_final + logistic_regression_balanced** | 0.8085 | 0.5680 | 0.8578 | 0.6834 | 0.7771 | 26,029 | - | 저장됨 |
+| B_final + random_forest | 0.8720 | 0.7896 | 0.6390 | 0.7064 | 0.8212 | 26,029 | - |  |
+| B_final + random_forest + undersample | 0.8092 | 0.5658 | 0.8935 | 0.6929 | 0.8107 | 12,542 | O |  |
+| B_final + hist_gradient_boosting | 0.8788 | 0.7980 | 0.6652 | 0.7256 | 0.8403 | 26,029 | - |  |
 
-대표 저장 모델은 **B_no_sensitive + logistic_regression** 이며 `adult_income_pipeline.joblib` 으로 저장했다. 성능 기준 자동 선택은 특정 지표를 미리 고정하는 셈이므로, 최종 모델 선정은 활용 사례와 핵심 지표를 정한 뒤 결정한다.
+최종 저장 모델은 **B_final + logistic_regression_balanced** 이며 `adult_income_pipeline.joblib` 으로 저장했다. 활용 컨셉(1차 스크리닝, 미탐 최소화)상 Recall 을 우선했고, 전체 데이터를 쓰면서 계수 해석과 임계값 조정이 가능하다는 점을 함께 고려한 선택이다. RandomForest + 언더샘플링은 Recall 이 가장 높지만 오탐이 많고 다수 클래스 정보를 버리며, HistGradientBoosting 은 종합 성능이 가장 좋아 두 조합 모두 비교표에 남겨 둔다.
 
 ### 클래스 불균형 대응 비교
 
@@ -223,6 +298,9 @@ UCI Adult Census Income 데이터로 연 소득이 50K를 넘는지 예측하는
 | EDA 결과표 | metrics/data_quality_summary.csv |
 | EDA 결과표 | metrics/work_hours_group_summary.csv |
 | EDA 결과표 | metrics/capital_activity_summary.csv |
+| EDA 결과표 | metrics/marital_group_summary.csv |
+| EDA 결과표 | metrics/sex_income_summary.csv |
+| EDA 결과표 | metrics/race_income_summary.csv |
 | 통계 결과표 | metrics/descriptive_statistics.csv |
 | 통계 결과표 | metrics/correlation_matrix.csv |
 | 정적 차트 | images/01_income_distribution.png |

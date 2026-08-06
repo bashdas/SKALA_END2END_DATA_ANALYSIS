@@ -8,11 +8,14 @@
 [처리 흐름]
 1. 공통 모듈과 프로젝트 설정을 불러온다.
 2. 비교할 Feature Set과 모델 조합을 정의한다.
-3. 데이터 수집부터 모델 검증까지 전체 파이프라인을 순차 실행한다.
+3. 데이터 수집부터 모델 검증, 리포트 생성까지 전체 파이프라인을 순차 실행한다.
 4. 최상위 예외를 처리하고 운영체제 종료 코드를 반환한다.
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-06: 파생변수 실험용 Feature Set과 부스팅 모델을 MODEL_PLAN에 반영함.
+- 2026-08-06: 실험을 종료하고 최종 파이프라인(A_full / B_final, 저장 모델 확정)으로 정리함.
+- 2026-08-06: 제출본 정리. A_full 계수 참고 출력을 추가하고 과거 단계 문구를 정리함.
 ==============================================================================
 """
 
@@ -52,22 +55,25 @@ from src.visualization import (
 
 logger = logging.getLogger(__name__)
 
-# 이번 단계에서 비교해볼 조합
-# (특정 지표를 미리 핵심으로 고정하지 않고, 지표를 모두 남겨 나중에 판단한다.)
 # -----------------------------------------------------------------------------
 # 2. 모델 비교 계획
 # -----------------------------------------------------------------------------
 # (Feature Set, 모델, 학습 데이터 언더샘플링 여부)
-# 불균형 대응 방식 3가지를 같은 Feature Set(B)에서 비교한다.
-#   1) 아무 처리 없음  2) class_weight='balanced'  3) 다수 클래스 언더샘플링
+# 파생변수 실험은 종료했고, 최종 비교표에는 역할이 분명한 조합만 남긴다.
+# 각 행이 보고서에서 답하는 질문이 서로 겹치지 않도록 구성했다.
 MODEL_PLAN: list[tuple[str, str, bool]] = [
+    # 민감 변수를 포함했을 때의 집단 간 격차를 설명하기 위한 기준선
     ("A_full", "logistic_regression", False),
-    ("B_no_sensitive", "logistic_regression", False),
-    ("B_no_sensitive", "logistic_regression_balanced", False),
-    ("B_no_sensitive", "logistic_regression", True),
-    ("B_no_sensitive", "random_forest", False),
-    ("B_no_sensitive", "random_forest", True),
-    ("C_engineered", "logistic_regression", False),
+    # 최종 구성에서 불균형 보정을 하지 않았을 때의 기준
+    ("B_final", "logistic_regression", False),
+    # 최종 저장 모델 (config.DEFAULT_FEATURE_SET / DEFAULT_MODEL 과 일치)
+    ("B_final", "logistic_regression_balanced", False),
+    # Precision 중심 후보
+    ("B_final", "random_forest", False),
+    # Recall·F2 최고. 미탐을 최소화해야 하는 시나리오의 참고안
+    ("B_final", "random_forest", True),
+    # 종합 성능 최우수
+    ("B_final", "hist_gradient_boosting", False),
 ]
 
 
@@ -114,7 +120,8 @@ def run() -> int:
     df = add_analysis_features(df)
     print(
         "  파생변수 추가: age_group, work_hours_group, "
-        "has_capital_gain, has_capital_loss"
+        "has_capital_gain, has_capital_loss,\n"
+        "                 net_capital, marital_group"
     )
 
     # -----------------------------------------------------------------------------
@@ -153,11 +160,16 @@ def run() -> int:
     # -----------------------------------------------------------------------------
     section("10~12단계. 데이터 분할 / Pipeline 학습 / 모델 평가")
     print(
-        "  Feature Set 구성\n"
-        "    - A_full        : education 제외, fnlwgt·race·sex 포함\n"
-        "    - B_no_sensitive: 위에서 fnlwgt·race·sex 까지 제외 (기본 모델)\n"
-        "    - C_engineered   : B에 자본이득·손실 발생 여부 파생변수 추가\n"
-        "  * age_group과 work_hours_group은 EDA용이며 모델에는 중복 투입하지 않습니다."
+        "  Feature Set 구성 (실험 종료 후 최종 2종)\n"
+        "    - A_full : education 제외, fnlwgt·race·sex 포함, 원본 marital_status 유지\n"
+        "               -> 집단 간 격차 설명용 기준선\n"
+        "    - B_final: 위에서 fnlwgt·race·sex 제외, marital_status 대신 marital_group\n"
+        "               -> 실무 활용용 최종 구성 (최종 저장 모델의 Feature Set)\n"
+        "  * marital 표현이 서로 다른 것은 의도된 설계입니다."
+        " (격차 설명은 원본 범주, 활용은 축약 범주)\n"
+        "  * age_group과 work_hours_group은 EDA용이며 모델에는 중복 투입하지 않습니다.\n"
+        "  * net_capital·has_capital_gain·has_capital_loss는 EDA 근거용으로만 남기고"
+        " 모델에는 넣지 않습니다."
     )
 
     all_metrics: list[dict[str, Any]] = []
@@ -187,8 +199,8 @@ def run() -> int:
     print(
         "\n  해석 참고: class_weight='balanced' 는 Recall 을 올리는 대신 Precision 을"
         " 낮추는 경향이 있습니다.\n"
-        "             어떤 쪽이 더 적절한지는 활용 사례가 정해진 뒤 판단합니다"
-        " (2차 단계 과제)."
+        "             활용 컨셉이 1차 스크리닝(미탐 최소화)이므로 Recall 을 우선해"
+        " Balanced LR 을 최종 모델로 선정했습니다."
     )
     print(
         "\n  불균형 대응 비교 시 유의사항:\n"
@@ -238,7 +250,9 @@ def run() -> int:
                 "chi_square_education_income"
             ],
             "note": (
-                "1차 구현 결과. 핵심 지표와 최종 모델 선정은 2차 단계에서 결정한다."
+                "최종 파이프라인 결과. 활용 컨셉(1차 스크리닝, 미탐 최소화)에 따라"
+                " Recall 을 우선해 B_final + Balanced Logistic Regression 을"
+                " 저장 모델로 선정했다."
             ),
         },
     )
@@ -248,15 +262,17 @@ def run() -> int:
     print(f"  혼동행렬   : {confusion_path}")
 
     # -----------------------------------------------------------------------------
-    # 3-12. 대표 Pipeline 저장
+    # 3-12. 최종 Pipeline 저장
     # -----------------------------------------------------------------------------
     section("14단계. 모델 저장 (joblib)")
     default_key = f"{config.DEFAULT_FEATURE_SET}|{config.DEFAULT_MODEL}"
     final_pipeline = trained[default_key]
     print(f"  저장 대상 : {default_key}")
     print(
-        "  (성능 기준 자동 선택은 특정 지표를 미리 고정하는 셈이므로,\n"
-        "   1차에서는 기본 조합을 그대로 저장하고 최종 선정은 2차로 미룹니다.)"
+        "  (활용 컨셉인 1차 스크리닝에서는 미탐이 더 큰 비용이므로 Recall 을"
+        " 우선했습니다.\n"
+        "   Balanced LR 은 전체 데이터를 쓰면서 Recall 이 충분히 높고,\n"
+        "   계수 해석과 임계값 조정이 가능해 최종 저장 모델로 선정했습니다.)"
     )
     model_path = save_pipeline(final_pipeline)
 
@@ -275,11 +291,31 @@ def run() -> int:
 
     coef_table = get_top_coefficients(final_pipeline)
     if coef_table is not None:
-        print("\n  [참고] LogisticRegression 계수 상위/하위 10개")
+        print(f"\n  [참고] 저장 모델({default_key}) 계수 상위/하위 10개")
         print("  " + coef_table.to_string().replace("\n", "\n  "))
         print(
             "  주의: 계수는 다른 변수를 통제했을 때의 연관 방향을 뜻할 뿐,"
             " 인과관계가 아닙니다."
+        )
+
+    # 저장 모델(B_final)은 race·sex 를 제외하므로 두 변수의 계수를 볼 수 없다.
+    # 격차 검증의 마지막 근거로, 두 변수를 포함한 A_full 조합의 계수를 함께 확인한다.
+    # (다른 변수를 통제한 뒤에도 독립적인 방향이 남는지를 보기 위한 참고 출력이다.)
+    full_key = "A_full|logistic_regression"
+    full_coef_table = get_top_coefficients(trained[full_key])
+    if full_coef_table is not None:
+        print(f"\n  [참고] 격차 검증용({full_key}) 계수 상위/하위 10개")
+        print("  " + full_coef_table.to_string().replace("\n", "\n  "))
+        sensitive_coef = full_coef_table[
+            full_coef_table["feature"].str.contains("race|sex", case=False)
+        ]
+        if not sensitive_coef.empty:
+            print("\n  이 중 race·sex 관련 계수:")
+            print("  " + sensitive_coef.to_string(index=False).replace("\n", "\n  "))
+        print(
+            "  주의: 계수는 다른 변수를 통제했을 때의 연관 방향을 뜻할 뿐,"
+            " 인과관계가 아닙니다.\n"
+            "        상위/하위 10개에 들지 않으면 여기에 표시되지 않을 수 있습니다."
         )
 
     # -----------------------------------------------------------------------------
@@ -311,8 +347,11 @@ def run() -> int:
     print(f"    - 저장 모델   : {model_path}")
     print(f"    - 실행 로그   : {config.LOG_PATH}")
     print(f"    - 분석 리포트 : {report_path}")
-    print("\n  다음 단계(2차)에서 할 일: 활용 사례 확정 -> 핵심 지표 선정 ->")
-    print("  임계값 조정 및 리팩토링 -> report.md 자동 생성")
+    print("\n  최종 저장 모델:")
+    print("    Feature Set : B_final")
+    print("    Model       : Balanced Logistic Regression")
+    print("    선정 기준   : 높은 Recall과 설명 가능성의 균형")
+    print("  (RF+undersample=미탐 최소 시나리오, HGB=종합 성능 최우수 는 비교표 참고)")
     return 0
 
 

@@ -11,7 +11,7 @@
 3. 개요와 데이터 준비 단계를 서술한다.
 4. EDA 결과와 생성된 차트를 정리한다.
 5. 통계분석 결과를 유의성에 따라 해석 문장과 함께 정리한다.
-6. 모델 비교표와 대표 저장 모델을 정리한다.
+6. 모델 비교표와 최종 저장 모델을 정리한다.
 7. 생성 산출물 목록을 정리한다.
 8. 전체 섹션을 조립해 report.md로 저장한다.
 
@@ -23,6 +23,10 @@
 
 [변경 내역]
 - 2026-08-06: 최초 작성. report.md 자동 생성 기능을 추가함.
+- 2026-08-06: marital_group 그룹 요약표와 카이제곱 검정 결과를 섹션에 반영함.
+- 2026-08-06: 최종 저장 모델 선정 근거와 반복 측정 표기로 문구를 정리함.
+- 2026-08-06: 성별·인종 소득 격차 검증 결과(EDA 표, 카이제곱 검정)를 섹션에 반영함.
+- 2026-08-06: 제출본 정리. 저장 모델 표현을 '최종'으로 통일함.
 ==============================================================================
 """
 
@@ -142,6 +146,47 @@ def _describe_cramers_v(cramers_v: float) -> str:
     if cramers_v < 0.5:
         return "중간"
     return "강함"
+
+
+def _group_ratio_rows(
+    records: Sequence[Mapping[str, Any]], group_key: str
+) -> list[tuple[str, str, str, str]]:
+    """그룹별 고소득 비율 레코드를 표 행으로 바꾼다.
+
+    summarize_group_ratio 가 만든 레코드는 그룹 컬럼 이름만 다르고 나머지 키가 같으므로,
+    그룹 컬럼 이름만 받아 동일한 형식으로 변환한다.
+
+    Returns:
+        (그룹값, 표본 수, 고소득 인원, 고소득 비율) 문자열 튜플 목록이다.
+    """
+    return [
+        (
+            str(record[group_key]),
+            f"{record['sample_count']:,}",
+            f"{record['high_income_count']:,}",
+            f"{record['high_income_rate_percent']:.2f}%",
+        )
+        for record in records
+    ]
+
+
+def _chi_square_rows(chi: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """카이제곱 검정 결과를 항목·값 표 행으로 바꾼다.
+
+    Returns:
+        통계량, 자유도, p-value, Cramér's V, 최소 기대빈도, 표본 수 행 목록이다.
+    """
+    return [
+        ("카이제곱 통계량", f"{chi['chi2_statistic']}"),
+        ("자유도", f"{chi['degrees_of_freedom']}"),
+        ("p-value", _format_p_value(float(chi["p_value"]))),
+        (
+            "Cramér's V",
+            f"{chi['cramers_v']} ({_describe_cramers_v(float(chi['cramers_v']))})",
+        ),
+        ("최소 기대빈도", f"{chi['min_expected_count']}"),
+        ("표본 수", f"{chi['n']:,}"),
+    ]
 
 
 def _chart_title(filename: str) -> str:
@@ -281,7 +326,7 @@ def build_data_preparation_section(
     return (
         "## 2. 데이터 준비\n\n"
         "### Pandas / Polars 로딩 비교\n\n"
-        + _md_table(["라이브러리", "로딩 시간", "shape"], loader_rows)
+        + _md_table(["라이브러리", "로딩 시간 (반복 측정 중앙값)", "shape"], loader_rows)
         + "\n\n"
         f"- 행·열 수 {shape_match} (`shape_match={loader_comparison['shape_match']}`)\n"
         f"- 속도 배수(Pandas 시간 ÷ Polars 시간): {speedup} — {speedup_note}\n"
@@ -333,6 +378,57 @@ def build_eda_section(
         for record in capital
     ]
 
+    # marital_group 요약은 나중에 추가된 항목이므로, 없는 결과 dict가 들어와도 깨지지 않게 한다.
+    marital = eda_summary.get("marital_group_summary", [])
+    marital_rows = [
+        (
+            record["marital_group"],
+            f"{record['sample_count']:,}",
+            f"{record['high_income_count']:,}",
+            f"{record['high_income_rate_percent']:.2f}%",
+        )
+        for record in marital
+    ]
+    marital_block = (
+        "### 혼인상태 그룹별 고소득 비율\n\n"
+        + _md_table(
+            ["혼인상태 그룹", "표본 수", "고소득 인원", "고소득 비율"],
+            marital_rows,
+        )
+        + "\n\n"
+        "원본 marital_status 7개 범주를 결혼·이혼사별·미혼 3개로 축약한 결과다. "
+        "축약 후에도 그룹 간 고소득 비율 차이가 뚜렷하면, 모델에서 원본 대신 "
+        "marital_group 을 써도 정보 손실이 크지 않다고 볼 근거가 된다.\n\n"
+        if marital_rows
+        else ""
+    )
+
+    # 민감 변수 격차 요약도 나중에 추가된 항목이므로 같은 방식으로 방어한다.
+    sex_rows = _group_ratio_rows(eda_summary.get("sex_income_summary", []), "sex")
+    race_rows = _group_ratio_rows(eda_summary.get("race_income_summary", []), "race")
+    if sex_rows or race_rows:
+        sensitive_block = (
+            "### 성별·인종별 고소득 비율\n\n"
+            "민감 변수를 모델에서 어떻게 다룰지 정하기 전에, 소득 격차가 성별·인종과 "
+            "실제로 연관되는지를 데이터로 먼저 확인한다.\n\n"
+        )
+        if sex_rows:
+            sensitive_block += (
+                _md_table(["성별", "표본 수", "고소득 인원", "고소득 비율"], sex_rows)
+                + "\n\n"
+            )
+        if race_rows:
+            sensitive_block += (
+                _md_table(["인종", "표본 수", "고소득 인원", "고소득 비율"], race_rows)
+                + "\n\n"
+            )
+        sensitive_block += (
+            "집단 간 비율 차이는 연관을 보여줄 뿐 원인을 설명하지 않는다. "
+            "표본 수가 적은 집단은 비율이 크게 흔들릴 수 있으므로 표본 수와 함께 읽는다.\n\n"
+        )
+    else:
+        sensitive_block = ""
+
     html_lines = []
     for path in html_paths:
         filename = Path(path).name
@@ -362,7 +458,9 @@ def build_eda_section(
         + "\n\n"
         "자본이득·자본손실 금액은 0이 대부분이고 일부 값만 매우 큰 치우친 분포이므로, "
         "금액 평균 대신 0 초과 여부의 비율로 비교했다.\n\n"
-        "### 정적 차트 (Seaborn)\n\n" + _embed_images(png_paths) + "\n\n"
+        + marital_block
+        + sensitive_block
+        + "### 정적 차트 (Seaborn)\n\n" + _embed_images(png_paths) + "\n\n"
         "### 인터랙티브 차트 (Plotly)\n\n" + html_block
     )
 
@@ -420,6 +518,79 @@ def build_statistics_section(stats_summary: Mapping[str, Any]) -> str:
     )
     v_label = _describe_cramers_v(float(chi["cramers_v"]))
 
+    # marital_group 검정은 나중에 추가된 항목이므로, 없는 결과 dict가 들어와도 깨지지 않게 한다.
+    marital_chi = stats_summary.get("chi_square_marital_group_income")
+    if marital_chi:
+        marital_v = float(marital_chi["cramers_v"])
+        marital_v_label = _describe_cramers_v(marital_v)
+        marital_verdict = (
+            "유의한 연관이 있다"
+            if bool(marital_chi["significant"])
+            else "유의한 연관이 확인되지 않았다"
+        )
+        marital_chi_block = (
+            f"### 카이제곱 검정: {marital_chi['category_column']} × "
+            f"{marital_chi['target_column']}\n\n"
+            + _md_table(
+                ["항목", "값"],
+                [
+                    ("카이제곱 통계량", f"{marital_chi['chi2_statistic']}"),
+                    ("자유도", f"{marital_chi['degrees_of_freedom']}"),
+                    ("p-value", _format_p_value(float(marital_chi["p_value"]))),
+                    ("Cramér's V", f"{marital_chi['cramers_v']} ({marital_v_label})"),
+                    ("최소 기대빈도", f"{marital_chi['min_expected_count']}"),
+                    ("표본 수", f"{marital_chi['n']:,}"),
+                ],
+            )
+            + "\n\n"
+            f"**해석**: 유의수준 {marital_chi['alpha']}에서 "
+            f"{marital_chi['category_column']}과 {marital_chi['target_column']}은 "
+            f"{marital_verdict}. Cramér's V는 {marital_chi['cramers_v']}로 연관 강도는 "
+            f"{marital_v_label} 수준이며, 이는 3개 범주로 축약한 뒤에도 소득과의 연관이 "
+            "남아 있음을 뜻한다. 모델에서 원본 marital_status 대신 marital_group 을 쓰는 "
+            "선택의 근거로 사용한다.\n\n"
+        )
+    else:
+        marital_chi_block = ""
+
+    # 민감 변수 검정도 나중에 추가된 항목이므로 같은 방식으로 방어한다.
+    sensitive_chi_block = ""
+    sensitive_tests = [
+        ("성별", stats_summary.get("chi_square_sex_income")),
+        ("인종", stats_summary.get("chi_square_race_income")),
+    ]
+    if any(test for _, test in sensitive_tests):
+        sensitive_chi_block = (
+            "### 소득 격차 검증: sex / race × income\n\n"
+            "소득 격차가 성별·인종과 실제로 연관되는지 검정한다. "
+            "공정성을 이유로 변수를 먼저 제외하는 대신, 격차의 존재 여부를 "
+            "같은 검정 방식으로 확인한 뒤 그 결과를 근거로 삼는다.\n\n"
+        )
+        for group_label, test in sensitive_tests:
+            if not test:
+                continue
+            test_v = float(test["cramers_v"])
+            test_verdict = (
+                "유의한 연관이 있다"
+                if bool(test["significant"])
+                else "유의한 연관이 확인되지 않았다"
+            )
+            sensitive_chi_block += (
+                f"**{group_label} — {test['category_column']} × "
+                f"{test['target_column']}**\n\n"
+                + _md_table(["항목", "값"], _chi_square_rows(test))
+                + "\n\n"
+                f"**해석**: 유의수준 {test['alpha']}에서 {test['category_column']}과 "
+                f"{test['target_column']}은 {test_verdict}. Cramér's V는 "
+                f"{test['cramers_v']}로 연관 강도는 {_describe_cramers_v(test_v)} "
+                "수준이다.\n\n"
+            )
+        sensitive_chi_block += (
+            "이 검정은 연관의 유무와 크기만 알려준다. 격차가 왜 생겼는지, "
+            "다른 변수(학력·직업·근로시간 등)를 통제해도 남는지는 이 결과만으로 "
+            "판단할 수 없다.\n\n"
+        )
+
     return (
         "## 4. 통계 분석\n\n"
         "### 기술통계 (수치형 변수)\n\n"
@@ -473,7 +644,9 @@ def build_statistics_section(stats_summary: Mapping[str, Any]) -> str:
         f"{chi['target_column']}은 {chi_verdict}. Cramér's V는 {chi['cramers_v']}로 "
         f"연관 강도는 {v_label} 수준이다. 큰 표본에서는 p-value가 매우 작아지므로 "
         "연관의 크기는 Cramér's V로 판단한다.\n\n"
-        "> 통계 결과는 변수 사이의 연관성만 보여주며, 한 변수가 다른 변수의 원인이라는 "
+        + marital_chi_block
+        + sensitive_chi_block
+        + "> 통계 결과는 변수 사이의 연관성만 보여주며, 한 변수가 다른 변수의 원인이라는 "
         "뜻은 아니다."
     )
 
@@ -485,7 +658,7 @@ def build_model_section(
     all_metrics: Sequence[Mapping[str, Any]],
     model_charts: Iterable[Path | str],
 ) -> str:
-    """모든 모델 조합의 지표를 표로 정리하고 대표 저장 모델을 표시한다.
+    """모든 모델 조합의 지표를 표로 정리하고 최종 저장 모델을 표시한다.
 
     조합 개수를 하드코딩하지 않고 all_metrics를 그대로 순회하므로,
     조합이 추가되거나 제거되어도 표가 자동으로 반영된다.
@@ -574,9 +747,12 @@ def build_model_section(
         "모든 조합은 동일한 테스트 데이터(원본 클래스 비율 유지)로 평가했다.\n\n"
         + table
         + "\n\n"
-        f"대표 저장 모델은 **{default_label}** 이며 `{MODEL_PATH.name}` 으로 저장했다. "
-        "성능 기준 자동 선택은 특정 지표를 미리 고정하는 셈이므로, "
-        "최종 모델 선정은 활용 사례와 핵심 지표를 정한 뒤 결정한다."
+        f"최종 저장 모델은 **{default_label}** 이며 `{MODEL_PATH.name}` 으로 저장했다. "
+        "활용 컨셉(1차 스크리닝, 미탐 최소화)상 Recall 을 우선했고, 전체 데이터를 "
+        "쓰면서 계수 해석과 임계값 조정이 가능하다는 점을 함께 고려한 선택이다. "
+        "RandomForest + 언더샘플링은 Recall 이 가장 높지만 오탐이 많고 다수 클래스 "
+        "정보를 버리며, HistGradientBoosting 은 종합 성능이 가장 좋아 두 조합 모두 "
+        "비교표에 남겨 둔다."
         + undersample_note
         + chart_block
     )

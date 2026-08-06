@@ -1,8 +1,8 @@
-# Adult Census Income — End-to-End 데이터 분석 프로젝트 V2
+# Adult Census Income — End-to-End 데이터 분석 프로젝트
 
-UCI Adult Census Income 데이터로 **데이터 로딩 → 정제 → 파생변수 → EDA → 통계분석 → 시각화 → 머신러닝 Pipeline 학습·평가·저장**까지 실행하는 프로젝트입니다.
+UCI Adult Census Income 데이터로 **데이터 로딩 → 정제 → 파생변수 → EDA → 통계분석 → 시각화 → 머신러닝 Pipeline 학습·평가·저장 → 리포트 자동 생성**까지 한 번에 실행하는 프로젝트입니다.
 
-V2는 초기 버전의 구조를 유지하면서 팀원 코드에서 유용했던 기능만 현재 모듈 구조에 이식했습니다. `report.md` 자동 생성과 최종 활용 시나리오 확정은 아직 포함하지 않습니다.
+`python main.py` 한 번으로 모든 산출물이 재생성되며, 분석 결과 요약 문서(`output/report.md`)도 자동으로 작성됩니다.
 
 ## 실행 방법
 
@@ -16,52 +16,70 @@ python -m pytest tests/ -q
 
 원본 데이터가 없으면 `data/raw/adult.data`로 자동 다운로드합니다.
 
-## V2에서 추가된 내용
+## 최종 설계
+
+### Feature Set
+
+| Feature Set | 구성 | 용도 |
+|---|---|---|
+| `A_full` | `education` 제외, `race`·`sex`·`fnlwgt` 포함, 원본 `marital_status` 유지 | 집단 간 소득 격차 설명용 기준선 |
+| `B_final` | A에서 `race`·`sex`·`fnlwgt` 제외, `marital_status` 대신 `marital_group` | 실무 활용용 최종 구성 (저장 모델) |
+
+두 Feature Set의 혼인상태 표현이 다른 것은 의도된 설계입니다. 격차를 설명할 때는 원본 7개 범주를 그대로 보여주고, 활용 모델에서는 3개 범주로 축약해 해석을 단순화하고 One-Hot 차원을 줄입니다. 축약에 따른 성능 손실이 거의 없음을 실험으로 확인했습니다.
+
+### 최종 저장 모델
+
+**`B_final` + Balanced Logistic Regression** (`output/models/adult_income_pipeline.joblib`)
+
+활용 컨셉이 1차 스크리닝이라 미탐(고소득자를 놓치는 것)이 더 큰 비용이므로 Recall을 우선했습니다. Balanced LR은 전체 학습 데이터를 쓰면서 Recall이 충분히 높고(0.858), 계수 해석과 임계값 조정이 가능합니다. RandomForest + 언더샘플링이 Recall·F2는 더 높지만 오탐이 많고 학습 데이터를 절반 가까이 버립니다.
 
 ### 파생변수
 
-`src/features.py`에서 다음 네 변수를 생성합니다.
+`src/features.py`에서 여섯 개를 생성하며, 모델 투입 여부는 실험 결과로 결정했습니다.
 
-- `age_group`: 연령 구간 — EDA용
-- `work_hours_group`: 주당 근로시간 구간 — EDA용
-- `has_capital_gain`: 자본이득 발생 여부 — EDA 및 비교 모델용
-- `has_capital_loss`: 자본손실 발생 여부 — EDA 및 비교 모델용
+| 파생변수 | 정의 | 상태 |
+|---|---|---|
+| `marital_group` | `marital_status`를 결혼/이혼·사별/미혼 3범주로 축약 | **모델 채택** (차원 축소·해석) |
+| `age_group` | 연령 구간 | EDA 전용 (원본 `age`와 중복 투입 방지) |
+| `work_hours_group` | 주당 근로시간 구간 | EDA 전용 (동일 사유) |
+| `net_capital` | `capital_gain - capital_loss` | 검증했으나 **모델 미채택** |
+| `has_capital_gain` | 자본이득 발생 여부 | 검증했으나 **모델 미채택** (EDA·상관 근거용) |
+| `has_capital_loss` | 자본손실 발생 여부 | 검증했으나 **모델 미채택** (EDA·상관 근거용) |
 
-연속형 원본 변수와 구간형 변수를 모델에 동시에 넣지 않기 위해 `age_group`, `work_hours_group`은 EDA에만 사용합니다.
+`net_capital`은 원본 자본 변수를 대체하는 안과 병행하는 안을 모두 비교했지만 성능 이득이 없어 최종 구성에서 제외했습니다. 컬럼 자체는 EDA·상관 분석의 근거로 남겨 둡니다.
+
+## 분석 구성
 
 ### EDA
 
-- 컬럼별 자료형·결측치·결측률·고유값 수를 `data_quality_summary.csv`로 저장
-- 근로시간 구간별 표본 수와 고소득 비율 분석
-- 소득 집단별 자본이득·자본손실 발생 비율 분석
-- 정적 차트 2종 추가
+- 컬럼별 자료형·결측치·결측률·고유값 수 요약
+- 타깃 클래스 분포, 근로시간 구간별·혼인상태 그룹별 고소득 비율
+- 소득 집단별 자본이득·자본손실 발생 비율
+- **성별·인종별 고소득 비율** (소득 격차 검증)
+- Seaborn 정적 차트 8종, Plotly 인터랙티브 차트 2종
 
 ### 통계분석
 
-- 기존 기술통계, Pearson 상관계수, Welch t-test, Cohen's d 유지
-- `education × income` 카이제곱 독립성 검정 추가
-- 표본 수가 큰 점을 고려해 Cramér's V 효과 크기 함께 계산
-- 기술통계와 상관행렬을 CSV로 저장
+- 기술통계, Pearson 상관계수
+- Welch t-test (소득 집단별 근로시간) + Cohen's d
+- 카이제곱 독립성 검정 + Cramér's V — `education`, `marital_group`, **`sex`, `race`**
 
-### 모델 평가 산출물
+`race`·`sex`는 "공정성 때문에 제외"가 아니라, 격차가 실제로 존재하는지 먼저 검정하고 그 결과를 근거로 삼습니다. 검정은 연관의 유무와 크기만 알려주며 원인을 설명하지 않습니다.
 
-- 모든 모델의 혼동행렬을 `confusion_matrices.csv`로 저장
-- 대표 모델의 테스트 예측값·확률·정오답을 `test_predictions.csv`로 저장
-- 파생변수 효과 확인용 `C_engineered` Feature Set 추가
+### 모델 비교
 
-## 모델 비교 계획
-
-모델 수를 과도하게 늘리지 않고 목적이 분명한 5개 조합만 비교합니다.
+역할이 겹치지 않는 6개 조합만 비교합니다.
 
 | 조합 | 확인 목적 |
 |---|---|
-| `A_full + LogisticRegression` | 민감 변수·조사 가중치를 포함한 기준 |
-| `B_no_sensitive + LogisticRegression` | 민감 변수와 `fnlwgt` 제외 영향 |
-| `B_no_sensitive + Balanced LogisticRegression` | Precision–Recall 변화 |
-| `B_no_sensitive + RandomForest` | 비선형 모델 비교 |
-| `C_engineered + LogisticRegression` | 자본활동 파생변수의 추가 효과 |
+| `A_full + LogisticRegression` | 민감 변수 포함 시의 격차 설명 기준선 |
+| `B_final + LogisticRegression` | 불균형 보정 전 기준 |
+| `B_final + Balanced LogisticRegression` | **최종 저장 모델** |
+| `B_final + RandomForest` | Precision 중심 후보 |
+| `B_final + RandomForest (언더샘플링)` | Recall·F2 최고, 미탐 최소 시나리오 |
+| `B_final + HistGradientBoosting` | 종합 성능 최우수 |
 
-대표 저장 모델은 기존과 동일하게 `B_no_sensitive + LogisticRegression`입니다. 최종 모델과 핵심 지표는 활용 목적을 정한 뒤 선택합니다.
+언더샘플링은 `train_test_split` 이후 학습 데이터에만 적용하며, 테스트셋은 항상 원본 클래스 비율을 유지해 모든 행을 같은 기준으로 비교합니다.
 
 ## 프로젝트 구조
 
@@ -70,26 +88,30 @@ python -m pytest tests/ -q
 ├── main.py
 ├── requirements.txt
 ├── src/
-│   ├── config.py
-│   ├── data_loader.py
-│   ├── preprocessing.py
-│   ├── features.py
-│   ├── eda.py
-│   ├── statistics.py
-│   ├── visualization.py
-│   └── modeling.py
+│   ├── config.py          # 경로·상수·Feature Set·로깅
+│   ├── data_loader.py     # 다운로드, Pandas/Polars 로딩 비교(5회 중앙값)
+│   ├── preprocessing.py   # 정제, 언더샘플링
+│   ├── features.py        # 파생변수 생성
+│   ├── eda.py             # 탐색적 분석
+│   ├── statistics.py      # 기술통계·상관·t-test·카이제곱
+│   ├── visualization.py   # Seaborn PNG / Plotly HTML
+│   ├── modeling.py        # Pipeline 학습·평가·저장·재검증
+│   └── report.py          # report.md 자동 생성
 ├── tests/
 └── output/
     ├── images/
     ├── interactive/
     ├── metrics/
-    └── models/
+    ├── models/
+    ├── report.md
+    └── run.log
 ```
 
 ## 주요 산출물
 
 ```text
 data/processed/adult_clean.parquet 또는 adult_clean.csv
+output/report.md
 output/images/*.png
 output/interactive/*.html
 output/metrics/data_quality_summary.csv
@@ -97,16 +119,21 @@ output/metrics/descriptive_statistics.csv
 output/metrics/correlation_matrix.csv
 output/metrics/work_hours_group_summary.csv
 output/metrics/capital_activity_summary.csv
+output/metrics/marital_group_summary.csv
+output/metrics/sex_income_summary.csv
+output/metrics/race_income_summary.csv
 output/metrics/model_metrics.json
 output/metrics/model_metrics.csv
 output/metrics/confusion_matrices.csv
 output/metrics/test_predictions.csv
 output/models/adult_income_pipeline.joblib
+output/run.log
 ```
 
 ## 해석 주의사항
 
 - 상관관계와 통계적 유의성은 인과관계를 뜻하지 않습니다.
 - 큰 표본에서는 작은 차이도 유의하게 나타날 수 있으므로 Cohen's d와 Cramér's V를 함께 봅니다.
-- `race`, `sex`는 비교 실험을 위한 민감 변수이며 실제 활용에는 별도 공정성 검토가 필요합니다.
-- 파생변수는 해석 및 비교용이며 성능 개선이 확인되지 않으면 최종 모델에서 제외할 수 있습니다.
+- 로지스틱 회귀 계수는 다른 변수를 통제했을 때의 연관 방향일 뿐이며 인과가 아닙니다.
+- `race`·`sex`는 격차 검증을 위해 `A_full`에 포함했으며, 실제 활용 모델(`B_final`)에서는 제외했습니다. 실무 적용에는 별도의 공정성 검토가 필요합니다.
+- 언더샘플링 모델은 사전확률이 바뀌어 `predict_proba` 보정이 깨지므로 확률값을 그대로 의사결정에 쓸 수 없습니다.

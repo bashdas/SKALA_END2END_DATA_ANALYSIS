@@ -24,22 +24,22 @@
       "n_train": 26029
     },
     {
-      "label": "B_no_sensitive + logistic_regression",
-      "accuracy": 0.8546,
-      "precision": 0.7374,
-      "recall": 0.6161,
-      "f1": 0.6713,
-      "f2_reference_only": 0.637,
-      "roc_auc": 0.9091,
-      "pr_auc": 0.7799,
+      "label": "B_final + logistic_regression",
+      "accuracy": 0.8542,
+      "precision": 0.7372,
+      "recall": 0.6135,
+      "f1": 0.6697,
+      "f2_reference_only": 0.6348,
+      "roc_auc": 0.9085,
+      "pr_auc": 0.7795,
       "confusion_matrix": {
-        "true_negative": 4596,
-        "false_positive": 344,
-        "false_negative": 602,
-        "true_positive": 966
+        "true_negative": 4597,
+        "false_positive": 343,
+        "false_negative": 606,
+        "true_positive": 962
       },
       "n_test": 6508,
-      "feature_set": "B_no_sensitive",
+      "feature_set": "B_final",
       "model": "logistic_regression",
       "undersample": false,
       "undersample_ratio": null,
@@ -47,22 +47,22 @@
       "n_train": 26029
     },
     {
-      "label": "B_no_sensitive + logistic_regression_balanced",
-      "accuracy": 0.8087,
-      "precision": 0.5683,
-      "recall": 0.8571,
+      "label": "B_final + logistic_regression_balanced",
+      "accuracy": 0.8085,
+      "precision": 0.568,
+      "recall": 0.8578,
       "f1": 0.6834,
-      "f2_reference_only": 0.778,
-      "roc_auc": 0.909,
-      "pr_auc": 0.7775,
+      "f2_reference_only": 0.7784,
+      "roc_auc": 0.9085,
+      "pr_auc": 0.7771,
       "confusion_matrix": {
-        "true_negative": 3919,
-        "false_positive": 1021,
-        "false_negative": 224,
-        "true_positive": 1344
+        "true_negative": 3917,
+        "false_positive": 1023,
+        "false_negative": 223,
+        "true_positive": 1345
       },
       "n_test": 6508,
-      "feature_set": "B_no_sensitive",
+      "feature_set": "B_final",
       "model": "logistic_regression_balanced",
       "undersample": false,
       "undersample_ratio": null,
@@ -70,45 +70,22 @@
       "n_train": 26029
     },
     {
-      "label": "B_no_sensitive + logistic_regression + undersample",
-      "accuracy": 0.8027,
-      "precision": 0.5582,
-      "recall": 0.868,
-      "f1": 0.6795,
-      "f2_reference_only": 0.7813,
-      "roc_auc": 0.9076,
-      "pr_auc": 0.7729,
+      "label": "B_final + random_forest",
+      "accuracy": 0.872,
+      "precision": 0.7896,
+      "recall": 0.639,
+      "f1": 0.7064,
+      "f2_reference_only": 0.6644,
+      "roc_auc": 0.9226,
+      "pr_auc": 0.8212,
       "confusion_matrix": {
-        "true_negative": 3863,
-        "false_positive": 1077,
-        "false_negative": 207,
-        "true_positive": 1361
+        "true_negative": 4673,
+        "false_positive": 267,
+        "false_negative": 566,
+        "true_positive": 1002
       },
       "n_test": 6508,
-      "feature_set": "B_no_sensitive",
-      "model": "logistic_regression",
-      "undersample": true,
-      "undersample_ratio": 1.0,
-      "n_features_used": 10,
-      "n_train": 12542
-    },
-    {
-      "label": "B_no_sensitive + random_forest",
-      "accuracy": 0.8723,
-      "precision": 0.7918,
-      "recall": 0.6378,
-      "f1": 0.7065,
-      "f2_reference_only": 0.6636,
-      "roc_auc": 0.9236,
-      "pr_auc": 0.8235,
-      "confusion_matrix": {
-        "true_negative": 4677,
-        "false_positive": 263,
-        "false_negative": 568,
-        "true_positive": 1000
-      },
-      "n_test": 6508,
-      "feature_set": "B_no_sensitive",
+      "feature_set": "B_final",
       "model": "random_forest",
       "undersample": false,
       "undersample_ratio": null,
@@ -116,22 +93,22 @@
       "n_train": 26029
     },
     {
-      "label": "B_no_sensitive + random_forest + undersample",
-      "accuracy": 0.8082,
-      "precision": 0.5645,
-      "recall": 0.8929,
-      "f1": 0.6917,
-      "f2_reference_only": 0.7998,
-      "roc_auc": 0.9208,
-      "pr_auc": 0.8113,
+      "label": "B_final + random_forest + undersample",
+      "accuracy": 0.8092,
+      "precision": 0.5658,
+      "recall": 0.8935,
+      "f1": 0.6929,
+      "f2_reference_only": 0.8008,
+      "roc_auc": 0.9205,
+      "pr_auc": 0.8107,
       "confusion_matrix": {
-        "true_negative": 3860,
-        "false_positive": 1080,
-        "false_negative": 168,
-        "true_positive": 1400
+        "true_negative": 3865,
+        "false_positive": 1075,
+        "false_negative": 167,
+        "true_positive": 1401
       },
       "n_test": 6508,
-      "feature_set": "B_no_sensitive",
+      "feature_set": "B_final",
       "model": "random_forest",
       "undersample": true,
       "undersample_ratio": 1.0,
@@ -139,26 +116,26 @@
       "n_train": 12542
     },
     {
-      "label": "C_engineered + logistic_regression",
-      "accuracy": 0.858,
-      "precision": 0.7454,
-      "recall": 0.6237,
-      "f1": 0.6792,
-      "f2_reference_only": 0.6448,
-      "roc_auc": 0.9122,
-      "pr_auc": 0.7886,
+      "label": "B_final + hist_gradient_boosting",
+      "accuracy": 0.8788,
+      "precision": 0.798,
+      "recall": 0.6652,
+      "f1": 0.7256,
+      "f2_reference_only": 0.6881,
+      "roc_auc": 0.9311,
+      "pr_auc": 0.8403,
       "confusion_matrix": {
-        "true_negative": 4606,
-        "false_positive": 334,
-        "false_negative": 590,
-        "true_positive": 978
+        "true_negative": 4676,
+        "false_positive": 264,
+        "false_negative": 525,
+        "true_positive": 1043
       },
       "n_test": 6508,
-      "feature_set": "C_engineered",
-      "model": "logistic_regression",
+      "feature_set": "B_final",
+      "model": "hist_gradient_boosting",
       "undersample": false,
       "undersample_ratio": null,
-      "n_features_used": 12,
+      "n_features_used": 10,
       "n_train": 26029
     }
   ],
@@ -166,11 +143,11 @@
   "test_size": 0.2,
   "data_shape": [
     32537,
-    19
+    21
   ],
   "loader_comparison": {
-    "pandas_seconds": 0.0499,
-    "polars_seconds": 0.0716,
+    "pandas_seconds": 0.0192,
+    "polars_seconds": 0.005,
     "pandas_shape": [
       32561,
       15
@@ -180,7 +157,7 @@
       15
     ],
     "shape_match": true,
-    "speedup_polars_vs_pandas": 0.7
+    "speedup_polars_vs_pandas": 3.82
   },
   "target_distribution": {
     "count": {
@@ -224,5 +201,5 @@
     "min_expected_count": 12.0463,
     "n": 32537
   },
-  "note": "1차 구현 결과. 핵심 지표와 최종 모델 선정은 2차 단계에서 결정한다."
+  "note": "최종 파이프라인 결과. 활용 컨셉(1차 스크리닝, 미탐 최소화)에 따라 Recall 을 우선해 B_final + Balanced Logistic Regression 을 저장 모델로 선정했다."
 }

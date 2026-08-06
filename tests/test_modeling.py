@@ -13,6 +13,8 @@
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-06: 재편된 Feature Set과 HistGradientBoosting 검증으로 갱신함.
+- 2026-08-06: 최종 Feature Set(A_full / B_final)과 저장 모델 검증으로 갱신함.
 ==============================================================================
 """
 
@@ -26,7 +28,12 @@ import pandas as pd
 import pytest
 from sklearn.pipeline import Pipeline
 
-from src.config import FEATURE_SETS, RANDOM_STATE
+from src.config import (
+    DEFAULT_FEATURE_SET,
+    DEFAULT_MODEL,
+    FEATURE_SETS,
+    RANDOM_STATE,
+)
 from src.modeling import (
     build_model,
     build_pipeline,
@@ -38,6 +45,12 @@ from src.modeling import (
 
 NUMERIC = ["age", "education_num"]
 CATEGORICAL = ["workclass"]
+
+
+def _columns_of(feature_set_name: str) -> set[str]:
+    """Feature Set 의 수치형·범주형 컬럼을 하나의 집합으로 합친다."""
+    features = FEATURE_SETS[feature_set_name]
+    return set(features["numeric"]) | set(features["categorical"])
 
 
 @pytest.fixture
@@ -61,26 +74,64 @@ def toy_data() -> tuple[pd.DataFrame, pd.Series]:
 # -----------------------------------------------------------------------------
 # 2. Feature Set 및 전처리 규칙 검증
 # -----------------------------------------------------------------------------
+def test_feature_sets_are_the_final_two() -> None:
+    """실험 종료 후 최종 Feature Set 두 개만 남아 있는지 확인한다."""
+    assert set(FEATURE_SETS) == {"A_full", "B_final"}
+
+
 def test_feature_sets_exclude_expected_columns() -> None:
     """Feature Set 정의가 의도대로 되어 있는지 확인한다."""
-    a = FEATURE_SETS["A_full"]
-    b = FEATURE_SETS["B_no_sensitive"]
-    c = FEATURE_SETS["C_engineered"]
-
-    all_a = a["numeric"] + a["categorical"]
-    all_b = b["numeric"] + b["categorical"]
-    all_c = c["numeric"] + c["categorical"]
+    all_a = _columns_of("A_full")
+    all_b = _columns_of("B_final")
 
     # 동일한 학력 정보가 이중 투입되어 해석이 불명확해지는 상황을 방지한다.
     assert "education" not in all_a and "education" not in all_b
     assert "education_num" in all_a and "education_num" in all_b
 
-    # 기본 모델이 민감 변수와 조사 가중치 없이도 동작하는지 설정 수준에서 보장한다.
-    assert {"race", "sex", "fnlwgt"}.issubset(set(all_a))
-    assert not {"race", "sex", "fnlwgt"} & set(all_b)
+    # 최종 모델이 민감 변수와 조사 가중치 없이도 동작하는지 설정 수준에서 보장한다.
+    assert {"race", "sex", "fnlwgt"}.issubset(all_a)
+    assert not {"race", "sex", "fnlwgt"} & all_b
 
-    # 파생변수 실험 범위를 자본활동 여부 두 개로 제한해 비교 목적을 명확히 한다.
-    assert set(all_c) == set(all_b) | {"has_capital_gain", "has_capital_loss"}
+    # 자본 파생변수는 EDA 근거용이므로 모델 Feature Set 에는 들어가지 않는다.
+    for name in FEATURE_SETS:
+        assert not {
+            "has_capital_gain",
+            "has_capital_loss",
+            "net_capital",
+        } & _columns_of(name)
+
+    # 최종 저장 구성이 실제로 정의되어 있어야 main.py 의 모델 저장 단계가 성립한다.
+    assert DEFAULT_FEATURE_SET in FEATURE_SETS
+
+
+def test_final_feature_set_uses_marital_group_only() -> None:
+    """B_final이 marital_group만 쓰고 원본 marital_status는 빼는지 확인한다."""
+    columns = _columns_of("B_final")
+
+    # 같은 정보를 One-Hot 으로 이중 투입하면 공선성이 생기므로 원본은 제외해야 한다.
+    assert "marital_group" in columns
+    assert "marital_status" not in columns
+
+    # 자본 변수는 원본을 그대로 사용한다.
+    assert {"capital_gain", "capital_loss"}.issubset(columns)
+
+
+def test_full_feature_set_keeps_original_marital_status() -> None:
+    """A_full이 격차 설명을 위해 원본 marital_status를 유지하는지 확인한다."""
+    columns = _columns_of("A_full")
+
+    # 두 Feature Set 의 marital 표현이 다른 것은 의도된 설계다.
+    assert "marital_status" in columns
+    assert "marital_group" not in columns
+
+
+def test_default_model_is_supported(toy_data) -> None:
+    """최종 저장 모델 이름이 실제로 학습 가능한 조합인지 확인한다."""
+    X, y = toy_data
+    pipeline = build_pipeline(NUMERIC, CATEGORICAL, DEFAULT_MODEL)
+    pipeline.fit(X, y)
+
+    assert set(np.unique(pipeline.predict(X))).issubset({0, 1})
 
 
 def test_preprocessor_handles_missing_and_unknown_categories(toy_data) -> None:
@@ -119,6 +170,18 @@ def test_pipeline_trains_and_predicts(toy_data) -> None:
     preds = pipeline.predict(X)
     assert set(np.unique(preds)).issubset({0, 1})
     assert len(preds) == len(X)
+
+
+def test_hist_gradient_boosting_pipeline_receives_dense_input(toy_data) -> None:
+    """HistGradientBoosting Pipeline이 sparse 입력 오류 없이 학습되는지 검증한다."""
+    X, y = toy_data
+    pipeline = build_pipeline(NUMERIC, CATEGORICAL, "hist_gradient_boosting")
+    pipeline.fit(X, y)
+
+    # 이 모델은 sparse 입력을 받지 못하므로 전처리 결과가 밀집 배열이어야 한다.
+    transformed = pipeline.named_steps["preprocessor"].transform(X)
+    assert not hasattr(transformed, "toarray")
+    assert set(np.unique(pipeline.predict(X))).issubset({0, 1})
 
 
 def test_evaluate_model_returns_expected_keys(toy_data) -> None:

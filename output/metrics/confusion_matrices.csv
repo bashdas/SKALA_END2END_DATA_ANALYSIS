@@ -1,8 +1,7 @@
 ﻿label,feature_set,model,true_negative,false_positive,false_negative,true_positive
 A_full + logistic_regression,A_full,logistic_regression,4598,342,592,976
-B_no_sensitive + logistic_regression,B_no_sensitive,logistic_regression,4596,344,602,966
-B_no_sensitive + logistic_regression_balanced,B_no_sensitive,logistic_regression_balanced,3919,1021,224,1344
-B_no_sensitive + logistic_regression + undersample,B_no_sensitive,logistic_regression,3863,1077,207,1361
-B_no_sensitive + random_forest,B_no_sensitive,random_forest,4677,263,568,1000
-B_no_sensitive + random_forest + undersample,B_no_sensitive,random_forest,3860,1080,168,1400
-C_engineered + logistic_regression,C_engineered,logistic_regression,4606,334,590,978
+B_final + logistic_regression,B_final,logistic_regression,4597,343,606,962
+B_final + logistic_regression_balanced,B_final,logistic_regression_balanced,3917,1023,223,1345
+B_final + random_forest,B_final,random_forest,4673,267,566,1002
+B_final + random_forest + undersample,B_final,random_forest,3865,1075,167,1401
+B_final + hist_gradient_boosting,B_final,hist_gradient_boosting,4676,264,525,1043

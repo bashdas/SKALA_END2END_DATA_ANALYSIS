@@ -10,11 +10,13 @@
 2. 기술통계 결과를 계산하고 저장한다.
 3. 수치형 변수의 상관관계를 계산한다.
 4. 소득 집단 간 근로시간 평균 차이를 검정한다.
-5. 교육 수준과 소득의 독립성을 검정하고 효과 크기를 계산한다.
+5. 교육 수준·혼인상태·성별·인종과 소득의 독립성을 검정하고 효과 크기를 계산한다.
 6. 전체 통계분석을 실행하고 핵심 결과를 반환한다.
 
 [변경 내역]
 - 2026-08-05: 주석 및 독스트링을 프로젝트 표준 형식으로 정리함.
+- 2026-08-06: marital_group × income 카이제곱 검정을 추가함.
+- 2026-08-06: sex·race × income 카이제곱 검정(소득 격차 검증)을 추가함.
 ==============================================================================
 """
 
@@ -279,10 +281,27 @@ def run_statistics(df: pd.DataFrame) -> dict[str, object]:
     print("\n--- 4) 카이제곱 검정: education × income (추가 분석) ---")
     chi_square = chi_square_independence(df)
 
+    # marital_group 을 모델 변수로 쓰기 전에, 축약된 3개 범주와 소득이
+    # 통계적으로 연관되는지와 그 연관이 얼마나 큰지를 같은 방식으로 확인한다.
+    print("\n--- 5) 카이제곱 검정: marital_group × income (파생변수 근거) ---")
+    chi_square_marital = chi_square_independence(df, category_column="marital_group")
+
+    # 민감 변수를 모델에서 어떻게 다룰지 정하기 전에, 소득 격차가 실제로
+    # 성별·인종과 연관되는지를 같은 검정 방식으로 확인한다.
+    # 검정은 연관의 유무와 크기만 알려주며, 격차의 원인은 설명하지 않는다.
+    print("\n--- 6) 카이제곱 검정: sex × income (소득 격차 검증) ---")
+    chi_square_sex = chi_square_independence(df, category_column="sex")
+
+    print("\n--- 7) 카이제곱 검정: race × income (소득 격차 검증) ---")
+    chi_square_race = chi_square_independence(df, category_column="race")
+
     return {
         "descriptive": summary.to_dict(),
         "correlation": corr.to_dict(),
         "ttest_hours_per_week": ttest,
         "chi_square_education_income": chi_square,
+        "chi_square_marital_group_income": chi_square_marital,
+        "chi_square_sex_income": chi_square_sex,
+        "chi_square_race_income": chi_square_race,
         "saved_tables": [str(descriptive_path), str(correlation_path)],
     }
